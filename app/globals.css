@@ -1,0 +1,167 @@
+@import "tailwindcss";
+
+/* Tanggal Tua: an Indonesian wall calendar. Paper and ink; red only for kebablasan, marker blue only for today. */
+@theme {
+  --color-paper: #fbfaf6;
+  --color-sheet: #ffffff;
+  --color-ink: #151515;
+  --color-ink-2: #4a4740;
+  --color-ink-3: #77726a;
+  --color-rule: #e4dfd3;
+  --color-merah: #d7261e;
+  --color-merah-tint: #fbe9e7;
+  --color-aman: #1f7a4d;
+  --color-mepet: #9a5b00;
+  --color-marker: #1f5fd1;
+  --font-narrow: var(--font-archivo-narrow), "Arial Narrow", sans-serif;
+}
+
+/* Night edition: follows the device unless a theme was picked in Pengaturan (data-theme on <html>). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-paper: #171612;
+    --color-sheet: #201f1a;
+    --color-ink: #efebe2;
+    --color-ink-2: #c4beb2;
+    --color-ink-3: #948e83;
+    --color-rule: #36342d;
+    --color-merah: #ff6f61;
+    --color-merah-tint: #3a1d1a;
+    --color-aman: #5fcf93;
+    --color-mepet: #f2b84b;
+    --color-marker: #7fa8ff;
+  }
+}
+
+:root[data-theme="dark"] {
+    --color-paper: #171612;
+    --color-sheet: #201f1a;
+    --color-ink: #efebe2;
+    --color-ink-2: #c4beb2;
+    --color-ink-3: #948e83;
+    --color-rule: #36342d;
+    --color-merah: #ff6f61;
+    --color-merah-tint: #3a1d1a;
+    --color-aman: #5fcf93;
+    --color-mepet: #f2b84b;
+    --color-marker: #7fa8ff;
+  }
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+html {
+  color-scheme: light dark;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  caret-color: var(--color-marker);
+  accent-color: var(--color-ink);
+  scrollbar-color: var(--color-ink-3) var(--color-paper);
+}
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: var(--color-marker);
+  color: var(--color-paper);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-marker);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Motion: quick feedback on every control, one authored moment (ink dots stamp in, then the marker circles today). */
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html {
+  transition: background-color 250ms var(--ease-out), color 250ms var(--ease-out);
+}
+
+:where(a, button, label, summary, input, select) {
+  transition-property: color, background-color, border-color, outline-color, transform, opacity;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-out);
+}
+
+:where(button:not(:disabled), label:has(> input[type="radio"])):active {
+  transform: scale(0.97);
+  transition-duration: 80ms;
+}
+
+details > summary svg {
+  transition: rotate 200ms var(--ease-out);
+}
+details[open] > summary svg {
+  rotate: 90deg;
+}
+details[open] > :not(summary) {
+  animation: fade-up 220ms var(--ease-out) both;
+}
+
+[aria-live] > * {
+  animation: fade-up 220ms var(--ease-out) both;
+}
+
+.anim-grow-x {
+  transform-origin: left center;
+  animation: grow-x 600ms var(--ease-out) both;
+}
+.anim-grow-y {
+  transform-origin: center bottom;
+  animation: grow-y 600ms var(--ease-out) both;
+}
+.anim-stamp {
+  animation: stamp 320ms var(--ease-out) both;
+}
+.anim-draw {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: draw 650ms var(--ease-out) 450ms forwards;
+}
+
+@keyframes fade-up {
+  from { opacity: 0; translate: 0 4px; }
+}
+@keyframes grow-x {
+  from { scale: 0 1; }
+}
+@keyframes grow-y {
+  from { scale: 1 0; }
+}
+@keyframes stamp {
+  from { opacity: 0; scale: 0.4; }
+}
+@keyframes draw {
+  to { stroke-dashoffset: 0; }
+}
+
+/* Reduced motion: no movement, but state changes still read through opacity and colour. */
+@media (prefers-reduced-motion: reduce) {
+  :where(button:not(:disabled), label:has(> input[type="radio"])):active { transform: none; }
+  .anim-grow-x, .anim-grow-y, .anim-stamp { animation-name: fade-in; }
+  .anim-draw { animation: none; stroke-dashoffset: 0; }
+  details[open] > :not(summary), [aria-live] > * { animation-name: fade-in; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
