@@ -59,7 +59,14 @@ export async function commitImportAction(fd: FormData): Promise<CommitActionResu
       return { ok: false, error: "Pilih minimal satu transaksi untuk diimpor" };
     }
 
-    const { imported } = importTransactions(getDb(), rows);
+    const sanitized = rows.map((r) => {
+      if (r && typeof r === "object") {
+        const { externalId: _ignored, ...rest } = r as Record<string, unknown>;
+        return rest as TxnInput;
+      }
+      return r;
+    });
+    const { imported } = importTransactions(getDb(), sanitized);
     revalidatePath("/", "layout");
     return { ok: true, imported };
   } catch (e) {

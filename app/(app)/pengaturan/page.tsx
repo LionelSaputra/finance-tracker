@@ -134,7 +134,7 @@ export default async function PengaturanPage() {
                     </span>
                   </summary>
                   <div className="mt-3 space-y-3 border-t border-rule pt-3">
-                    <RecurringForm initial={r} accounts={data.accounts.filter((a) => !a.archived)} categories={active} />
+                    <RecurringForm initial={r} accounts={accounts.filter((a) => !a.archived)} categories={active} />
                     <ActionForm action={deleteRecurringAction.bind(null, r.id)} submitLabel="Hapus" danger confirm={`Hapus transaksi rutin ${title}?`} />
                   </div>
                 </details>
