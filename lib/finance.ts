@@ -50,6 +50,18 @@ export type MonthPace = {
   days: PaceDay[];
 };
 
+export type NetWorth = {
+  total: number;
+  byKind: Record<Account["kind"], number>;
+};
+
+export type MonthlyCashflow = {
+  month: string;
+  income: number;
+  expense: number;
+  net: number;
+};
+
 export type FinanceSnapshot = {
   month: string;
   income: number;
@@ -62,6 +74,7 @@ export type FinanceSnapshot = {
   safeToTrade: SafeToTrade;
   tradingResult: number;
   pace: MonthPace;
+  netWorth: NetWorth;
 };
 
 type Range = { start: string; end: string };
@@ -84,6 +97,16 @@ export function accountBalances(data: FinanceData, asOf?: string): Map<number, n
     }
   }
   return balances;
+}
+
+/** Total balance of all active accounts broken down by kind; negative balances (e.g. credit cards) reduce net worth. */
+export function computeNetWorth(data: FinanceData, asOf?: string): NetWorth {
+  const balances = accountBalances(data, asOf);
+  const byKind: Record<Account["kind"], number> = { spending: 0, savings: 0, emergency: 0, trading: 0 };
+  for (const a of data.accounts) {
+    if (!a.archived) byKind[a.kind] += balances.get(a.id) ?? 0;
+  }
+  return { total: byKind.spending + byKind.savings + byKind.emergency + byKind.trading, byKind };
 }
 
 export function budgetStatus(spent: number, budget: number): BudgetStatus {
@@ -132,17 +155,29 @@ export function computeSnapshot(data: FinanceData, month: string, today: string)
   const expense = totalOf("expense", cur);
   const groupTotal = (g: Category["group"]) => sum(lines.filter((l) => l.kind === "expense" && l.group === g).map((l) => l.current));
   const savedIntoKinds = new Set<Account["kind"]>(["savings", "emergency", "trading"]);
-  const netSaved = sum(
-    txns
-      .filter((t) => t.type === "transfer" && t.toAccountId != null && inRange(t, cur))
-      .map((t) => {
-        const from = kindOf.get(t.accountId);
-        const to = kindOf.get(t.toAccountId!);
-        if (from === "spending" && to && savedIntoKinds.has(to)) return t.amount;
-        if (to === "spending" && from && savedIntoKinds.has(from)) return -t.amount;
-        return 0;
-      }),
+  const directSavedKinds = new Set<Account["kind"]>(["savings", "emergency"]);
+  const directSaved = sum(
+    flows
+      .filter((t) => {
+        if (t.type !== "income" || !inRange(t, cur)) return false;
+        const k = kindOf.get(t.accountId);
+        return k != null && directSavedKinds.has(k);
+      })
+      .map((t) => t.amount),
   );
+  const netSaved =
+    directSaved +
+    sum(
+      txns
+        .filter((t) => t.type === "transfer" && t.toAccountId != null && inRange(t, cur))
+        .map((t) => {
+          const from = kindOf.get(t.accountId);
+          const to = kindOf.get(t.toAccountId!);
+          if (from === "spending" && to && savedIntoKinds.has(to)) return t.amount;
+          if (to === "spending" && from && savedIntoKinds.has(from)) return -t.amount;
+          return 0;
+        }),
+    );
   const split =
     income > 0
       ? { needsPct: pct(groupTotal("needs"), income), wantsPct: pct(groupTotal("wants"), income), savingsPct: pct(netSaved, income), otherPct: pct(groupTotal(null), income) }
@@ -200,8 +235,19 @@ export function computeSnapshot(data: FinanceData, month: string, today: string)
   const usual = Math.max(budgetTotal, avgMonthlyExpense ?? 0);
   const pace = monthPace(month, today, usual > 0 ? usual : null, budgetTotal >= (avgMonthlyExpense ?? 0) ? "budget" : "average", flows);
 
+  const byKind: Record<Account["kind"], number> = {
+    spending: freeCash,
+    savings: balanceOfKind("savings"),
+    emergency: emergencyCurrent,
+    trading: balanceOfKind("trading"),
+  };
+  const netWorth: NetWorth = {
+    total: byKind.spending + byKind.savings + byKind.emergency + byKind.trading,
+    byKind,
+  };
+
   return {
-    month, income, expense, categories: lines, split, avgMonthlyExpense, emergency, goals, safeToTrade, pace,
+    month, income, expense, categories: lines, split, avgMonthlyExpense, emergency, goals, safeToTrade, pace, netWorth,
     tradingResult: totalOf("income", cur, tradingFlows) - totalOf("expense", cur, tradingFlows),
   };
 }
@@ -251,4 +297,22 @@ export function monthlySpending(data: FinanceData, endMonth: string, n = 6): { m
     if (t.type === "expense" && !trading.has(t.accountId) && totals.has(m)) totals.set(m, totals.get(m)! + t.amount);
   }
   return months.map((month) => ({ month, total: totals.get(month)! }));
+}
+
+/** Non-trading income, expense, and net per month for the `n` months ending at `endMonth`, oldest first. */
+export function monthlyCashflow(data: FinanceData, endMonth: string, n = 6): MonthlyCashflow[] {
+  const trading = new Set(data.accounts.filter((a) => a.kind === "trading").map((a) => a.id));
+  const months = Array.from({ length: n }, (_, i) => addMonths(endMonth, i - n + 1));
+  const totals = new Map(months.map((m) => [m, { income: 0, expense: 0 }]));
+  for (const t of data.txns) {
+    if (t.type === "transfer" || trading.has(t.accountId)) continue;
+    const bucket = totals.get(t.occurredOn.slice(0, 7));
+    if (!bucket) continue;
+    if (t.type === "income") bucket.income += t.amount;
+    else if (t.type === "expense") bucket.expense += t.amount;
+  }
+  return months.map((month) => {
+    const { income, expense } = totals.get(month)!;
+    return { month, income, expense, net: income - expense };
+  });
 }

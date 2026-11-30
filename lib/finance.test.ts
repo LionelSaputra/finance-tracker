@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Account, Category, Transaction } from "./db/schema";
-import { accountBalances, budgetStatus, computeSnapshot, monthlySpending, type FinanceData } from "./finance";
+import { accountBalances, budgetStatus, computeNetWorth, computeSnapshot, monthlyCashflow, monthlySpending, type FinanceData } from "./finance";
 
 let nextId = 1;
 const acc = (p: Partial<Account> & Pick<Account, "name" | "kind">): Account => ({
@@ -121,6 +121,26 @@ describe("computeSnapshot", () => {
     expect(computeSnapshot(data([dompet], [makan], []), "2026-11", "2026-11-27").split).toBeNull();
   });
 
+  it("counts direct income into savings and emergency in netSaved and subtracts transfers back to spending", () => {
+    const dompet = acc({ name: "Dompet", kind: "spending" });
+    const tabungan = acc({ name: "Tabungan", kind: "savings" });
+    const darurat = acc({ name: "Darurat", kind: "emergency" });
+    const broker = acc({ name: "Broker", kind: "trading" });
+    const gaji = cat({ name: "Gaji", kind: "income" });
+    const d = data([dompet, tabungan, darurat, broker], [gaji], [
+      tx({ occurredOn: "2026-11-01", type: "income", amount: 6_000_000, accountId: dompet.id, categoryId: gaji.id }),
+      tx({ occurredOn: "2026-11-02", type: "income", amount: 2_500_000, accountId: tabungan.id, categoryId: gaji.id }),
+      tx({ occurredOn: "2026-11-03", type: "income", amount: 1_500_000, accountId: darurat.id, categoryId: gaji.id }),
+      // Trading profit is not counted in income or savingsPct.
+      tx({ occurredOn: "2026-11-04", type: "income", amount: 5_000_000, accountId: broker.id, categoryId: gaji.id }),
+      // Pull 1.000.000 back from savings into spending -> netSaved = 4.000.000 - 1.000.000 = 3.000.000 (30% of 10.000.000).
+      tx({ occurredOn: "2026-11-05", type: "transfer", amount: 1_000_000, accountId: tabungan.id, toAccountId: dompet.id }),
+    ]);
+    const snap = computeSnapshot(d, "2026-11", "2026-11-27");
+    expect(snap.income).toBe(10_000_000);
+    expect(snap.split).toEqual({ needsPct: 0, wantsPct: 0, savingsPct: 30, otherPct: 0 });
+  });
+
   it("falls back to the budget total, then to belum cukup data", () => {
     const dompet = acc({ name: "Dompet", kind: "spending", openingBalance: 5_000_000 });
     const makan = cat({ name: "Makan", kind: "expense", group: "needs", monthlyBudget: 1_500_000 });
@@ -225,5 +245,56 @@ describe("monthlySpending", () => {
       { month: "2026-10", total: 0 },
       { month: "2026-11", total: 250 },
     ]);
+  });
+});
+
+describe("computeNetWorth", () => {
+  it("sums all active account balances by kind, reducing total for negative balances and excluding archived accounts", () => {
+    const bca = acc({ name: "BCA", kind: "spending", openingBalance: 5_000_000 });
+    const cc = acc({ name: "Kartu Kredit", kind: "spending", openingBalance: -1_200_000 });
+    const tabungan = acc({ name: "Tabungan", kind: "savings", openingBalance: 8_000_000 });
+    const darurat = acc({ name: "Darurat", kind: "emergency", openingBalance: 10_000_000 });
+    const broker = acc({ name: "Broker", kind: "trading", openingBalance: 3_500_000 });
+    const old = acc({ name: "Lama", kind: "savings", openingBalance: 99_000_000, archived: true });
+    const makan = cat({ name: "Makan", kind: "expense" });
+    const d = data([bca, cc, tabungan, darurat, broker, old], [makan], [
+      tx({ occurredOn: "2026-11-10", type: "expense", amount: 300_000, accountId: cc.id, categoryId: makan.id }),
+      tx({ occurredOn: "2026-12-01", type: "expense", amount: 500_000, accountId: bca.id, categoryId: makan.id }),
+    ]);
+
+    const nw = computeNetWorth(d, "2026-11-27");
+    expect(nw).toEqual({
+      total: 25_000_000,
+      byKind: { spending: 3_500_000, savings: 8_000_000, emergency: 10_000_000, trading: 3_500_000 },
+    });
+    expect(computeSnapshot(d, "2026-11", "2026-11-27").netWorth).toEqual(nw);
+    expect(computeNetWorth(d).total).toBe(24_500_000);
+  });
+});
+
+describe("monthlyCashflow", () => {
+  it("totals non-trading income, expense, and net per month, oldest first, excluding transfers and trading", () => {
+    const wallet = acc({ name: "Dompet", kind: "spending" });
+    const savings = acc({ name: "Tabungan", kind: "savings" });
+    const broker = acc({ name: "Broker", kind: "trading" });
+    const gaji = cat({ name: "Gaji", kind: "income" });
+    const makan = cat({ name: "Makan", kind: "expense" });
+    const d = data([wallet, savings, broker], [gaji, makan], [
+      tx({ occurredOn: "2026-09-01", type: "income", amount: 5_000_000, accountId: wallet.id, categoryId: gaji.id }),
+      tx({ occurredOn: "2026-09-10", type: "expense", amount: 3_000_000, accountId: wallet.id, categoryId: makan.id }),
+      tx({ occurredOn: "2026-11-01", type: "income", amount: 2_000_000, accountId: savings.id, categoryId: gaji.id }),
+      tx({ occurredOn: "2026-11-05", type: "expense", amount: 2_500_000, accountId: wallet.id, categoryId: makan.id }),
+      // Ignored: transfer & trading flows & out-of-window month.
+      tx({ occurredOn: "2026-11-06", type: "transfer", amount: 1_000_000, accountId: wallet.id, toAccountId: savings.id }),
+      tx({ occurredOn: "2026-11-07", type: "income", amount: 9_999_999, accountId: broker.id, categoryId: gaji.id }),
+      tx({ occurredOn: "2026-11-08", type: "expense", amount: 8_888_888, accountId: broker.id, categoryId: makan.id }),
+      tx({ occurredOn: "2026-01-01", type: "income", amount: 7_777_777, accountId: wallet.id, categoryId: gaji.id }),
+    ]);
+    expect(monthlyCashflow(d, "2026-11", 3)).toEqual([
+      { month: "2026-09", income: 5_000_000, expense: 3_000_000, net: 2_000_000 },
+      { month: "2026-10", income: 0, expense: 0, net: 0 },
+      { month: "2026-11", income: 2_000_000, expense: 2_500_000, net: -500_000 },
+    ]);
+    expect(monthlyCashflow(d, "2026-11")).toHaveLength(6);
   });
 });

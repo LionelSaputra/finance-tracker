@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { MonthNav, pickMonth } from "@/components/MonthNav";
 import { PaceCalendar } from "@/components/PaceCalendar";
 import { SafeToTradeCard } from "@/components/SafeToTradeCard";
-import { SpendingTrend } from "@/components/SpendingTrend";
+import { CashFlowTrend } from "@/components/SpendingTrend";
 import { SuggestionList } from "@/components/SuggestionList";
 import { aiEnabled, latestAiInsight } from "@/lib/ai";
 import { requireSession } from "@/lib/auth/session";
@@ -17,7 +17,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { handleRecurringAction } from "./actions";
 import { addMonths, monthOf, todayJakarta } from "@/lib/dates";
 import { getDb } from "@/lib/db";
-import { computeSnapshot, monthlySpending, type PaceStatus } from "@/lib/finance";
+import { computeSnapshot, monthlyCashflow, type PaceStatus } from "@/lib/finance";
 import { dateLabel, monthLabel, shortMonthLabel as shortMonth, timeWIB } from "@/lib/labels";
 import { formatIDR } from "@/lib/money";
 import { ruleSuggestions } from "@/lib/suggestions";
@@ -179,6 +179,16 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
       </div>
 
       <div className="space-y-7 pt-6 lg:pt-4">
+        <Link href="/akun" className="flex items-baseline justify-between gap-3 border-y border-rule py-2.5 hover:bg-rule/30">
+          <span className="text-sm text-ink-2">Kekayaan bersih</span>
+          <span className="inline-flex items-center gap-1">
+            <b className={`font-narrow text-xl font-bold ${todaySnap.netWorth.total < 0 ? "text-merah" : ""}`}>
+              {formatIDR(todaySnap.netWorth.total)}
+            </b>
+            <Icon name="chevron-right" size={16} className="text-ink-3" />
+          </span>
+        </Link>
+
         <section aria-labelledby="budget-h">
           <h2 id="budget-h" className="mb-1 font-narrow text-xl font-bold">
             Budget {monthLabel(month)}
@@ -195,7 +205,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
 
         {aiEnabled(db) && <AiInsightCard month={month} monthName={monthLabel(month)} insight={latestAiInsight(db, month)} />}
 
-        <SpendingTrend months={monthlySpending(data, isCurrent ? current : month, 6)} viewed={month} current={current} />
+        <CashFlowTrend months={monthlyCashflow(data, isCurrent ? current : month, 6)} viewed={month} current={current} />
 
         {topSpending.length > 0 && (
           <section aria-labelledby="top-h">
