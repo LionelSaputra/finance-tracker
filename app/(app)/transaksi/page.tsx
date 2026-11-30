@@ -31,10 +31,15 @@ export default async function TransaksiPage({ searchParams }: PageProps<"/transa
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 py-3">
-      <form role="search" className="flex gap-2">
-        <input name="q" type="search" defaultValue={q ?? ""} placeholder="Cari catatan, kategori, akun, atau nominal" className={inputClass} aria-label="Cari transaksi" />
-        <button className={outlineButton}>Cari</button>
-      </form>
+      <div className="flex flex-wrap items-center gap-2">
+        <form role="search" className="flex min-w-0 flex-1 gap-2">
+          <input name="q" type="search" defaultValue={q ?? ""} placeholder="Cari catatan, kategori, akun, atau nominal" className={inputClass} aria-label="Cari transaksi" />
+          <button className={outlineButton}>Cari</button>
+        </form>
+        <Link href="/transaksi/impor" className={`${outlineButton} shrink-0`}>
+          Impor CSV
+        </Link>
+      </div>
 
       {q ? (
         <p className="flex items-baseline justify-between gap-3 text-sm text-ink-2">
