@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
 import { todayJakarta } from "../dates";
 import type { Db } from "../db";
-import { accounts } from "../db/schema";
+import { accounts, recurring } from "../db/schema";
 import { accountBalances } from "../finance";
 import { MAX_AMOUNT } from "../money";
 import { accountInputSchema, DomainError, type AccountInput } from "../validation";
@@ -37,5 +37,12 @@ export function adjustBalance(db: Db, id: number, actualBalance: number): void {
 export function archiveAccount(db: Db, id: number): void {
   // Zero today and zero after future-dated entries, so nothing appears in a hidden account later.
   if (balanceOf(db, id, todayJakarta()) !== 0 || balanceOf(db, id) !== 0) throw new DomainError("Saldo harus 0 sebelum akun diarsip");
+  const usedByRecurring = db
+    .select({ id: recurring.id })
+    .from(recurring)
+    .where(or(eq(recurring.accountId, id), eq(recurring.toAccountId, id)))
+    .limit(1)
+    .get();
+  if (usedByRecurring) throw new DomainError("Akun masih dipakai di transaksi rutin");
   db.update(accounts).set({ archived: true }).where(eq(accounts.id, id)).run();
 }

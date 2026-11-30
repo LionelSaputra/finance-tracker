@@ -8,7 +8,7 @@ import type { Category } from "@/lib/db/schema";
 import { GROUP_LABEL } from "@/lib/labels";
 import { AI_MODELS, aiSettingsView } from "@/lib/ai";
 import { RecurringForm } from "@/components/RecurringForm";
-import { listRecurring } from "@/lib/data/recurring";
+import { listRecurring, recurringScheduleLabel } from "@/lib/data/recurring";
 import { formatIDR } from "@/lib/money";
 import { cookies } from "next/headers";
 import { ThemePicker } from "@/components/ThemePicker";
@@ -112,23 +112,33 @@ export default async function PengaturanPage() {
       <section>
         <h2 className="mb-3 border-b-2 border-ink pb-1 font-narrow text-xl font-bold">Transaksi rutin</h2>
         {rutin.length > 0 && (
-          <ul className="mb-4 divide-y divide-rule border-b border-rule">
-            {rutin.map((r) => (
-              <li key={r.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{r.note || r.categoryName}</span>
-                  <span className="block truncate text-xs text-ink-3">
-                    Tiap tgl {r.dayOfMonth} · {r.categoryName} · {r.accountName}
-                  </span>
-                </span>
-                <span className={`shrink-0 font-narrow text-base font-bold ${r.type === "income" ? "text-aman" : ""}`}>
-                  {r.type === "income" ? "+" : "−"}
-                  {formatIDR(r.amount)}
-                </span>
-                <ActionForm action={deleteRecurringAction.bind(null, r.id)} submitLabel="Hapus" danger confirm={`Hapus transaksi rutin ${r.note || r.categoryName}?`} className="shrink-0" />
-              </li>
-            ))}
-          </ul>
+          <div className="mb-4 divide-y divide-rule border-b border-rule">
+            {rutin.map((r) => {
+              const title = r.note || (r.type === "transfer" ? `${r.accountName} → ${r.toAccountName ?? "?"}` : (r.categoryName ?? "Transaksi rutin"));
+              const subtitle =
+                r.type === "transfer"
+                  ? `${recurringScheduleLabel(r)} · ${r.accountName} → ${r.toAccountName ?? "?"}`
+                  : `${recurringScheduleLabel(r)} · ${r.categoryName ?? "?"} · ${r.accountName}`;
+              return (
+                <details key={r.id} className="group py-2.5 text-sm">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{title}</span>
+                      <span className="block truncate text-xs text-ink-3">{subtitle}</span>
+                    </span>
+                    <span className={`shrink-0 font-narrow text-base font-bold ${r.type === "income" ? "text-aman" : r.type === "transfer" ? "text-ink-3" : ""}`}>
+                      {r.type === "income" ? "+" : r.type === "expense" ? "−" : ""}
+                      {formatIDR(r.amount)}
+                    </span>
+                  </summary>
+                  <div className="mt-3 space-y-3 border-t border-rule pt-3">
+                    <RecurringForm initial={r} accounts={data.accounts.filter((a) => !a.archived)} categories={active} />
+                    <ActionForm action={deleteRecurringAction.bind(null, r.id)} submitLabel="Hapus" danger confirm={`Hapus transaksi rutin ${title}?`} />
+                  </div>
+                </details>
+              );
+            })}
+          </div>
         )}
         <RecurringForm accounts={data.accounts.filter((a) => !a.archived)} categories={active} />
       </section>

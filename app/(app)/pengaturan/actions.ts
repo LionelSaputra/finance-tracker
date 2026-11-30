@@ -7,7 +7,7 @@ import { requireSession } from "@/lib/auth/session";
 import { archiveCategory, createCategory, updateCategory } from "@/lib/data/categories";
 import { loadFinanceData, updateSettings } from "@/lib/data/load";
 import { getDb } from "@/lib/db";
-import { createRecurring, deleteRecurring } from "@/lib/data/recurring";
+import { createRecurring, deleteRecurring, updateRecurring, type RecurringFrequency, type RecurringInput } from "@/lib/data/recurring";
 import { formId } from "@/lib/action";
 import { parseRupiah } from "@/lib/money";
 import type { Category } from "@/lib/db/schema";
@@ -67,20 +67,39 @@ export async function clearAiKeyAction(_prev: ActionState, fd: FormData): Promis
   }, "API key dihapus");
 }
 
+function parseRecurringForm(fd: FormData): RecurringInput {
+  const rawType = formText(fd, "type");
+  const type = rawType === "income" || rawType === "transfer" ? rawType : "expense";
+  const rawFreq = formText(fd, "frequency");
+  const frequency: RecurringFrequency = rawFreq === "weekly" || rawFreq === "yearly" ? rawFreq : "monthly";
+  return {
+    type,
+    amount: parseRupiah(formText(fd, "amount")) ?? NaN,
+    accountId: formId(fd, "accountId") ?? NaN,
+    toAccountId: type === "transfer" ? (formId(fd, "toAccountId") ?? NaN) : null,
+    categoryId: type === "transfer" ? null : (formId(fd, "categoryId") ?? NaN),
+    note: formText(fd, "note") || null,
+    frequency,
+    dayOfMonth: frequency === "weekly" ? null : Number(formText(fd, "dayOfMonth")),
+    dayOfWeek: frequency === "weekly" ? Number(formText(fd, "dayOfWeek")) : null,
+    monthOfYear: frequency === "yearly" ? Number(formText(fd, "monthOfYear")) : null,
+  };
+}
+
 export async function createRecurringAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireSession();
   return guarded(() => {
-    const type = formText(fd, "type") === "income" ? "income" : "expense";
-    createRecurring(getDb(), {
-      type,
-      amount: parseRupiah(formText(fd, "amount")) ?? NaN,
-      accountId: formId(fd, "accountId") ?? NaN,
-      categoryId: formId(fd, "categoryId") ?? NaN,
-      note: formText(fd, "note") || null,
-      dayOfMonth: Number(formText(fd, "dayOfMonth")),
-    });
+    createRecurring(getDb(), parseRecurringForm(fd));
     revalidatePath("/", "layout");
   }, "Transaksi rutin ditambahkan");
+}
+
+export async function updateRecurringAction(id: number, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
+  return guarded(() => {
+    updateRecurring(getDb(), id, parseRecurringForm(fd));
+    revalidatePath("/", "layout");
+  });
 }
 
 export async function deleteRecurringAction(id: number, _prev: ActionState, _fd: FormData): Promise<ActionState> {
