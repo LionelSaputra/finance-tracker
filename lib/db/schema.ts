@@ -76,8 +76,17 @@ export const recurring = sqliteTable("recurring", {
   handledMonth: text("handled_month"),
 });
 
+/** Case-insensitive substring rule for auto-categorizing imported transactions. */
+export const categoryRules = sqliteTable("category_rules", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  keyword: text("keyword").notNull(),
+  categoryId: integer("category_id").notNull().references(() => categories.id, { onDelete: "cascade" }),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export type Account = typeof accounts.$inferSelect;
 export type Category = typeof categories.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;
 export type Settings = typeof settings.$inferSelect;
 export type Recurring = typeof recurring.$inferSelect;
+export type CategoryRule = typeof categoryRules.$inferSelect;
