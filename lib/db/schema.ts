@@ -64,15 +64,19 @@ export const aiInsights = sqliteTable("ai_insights", {
   outputTokens: integer("output_tokens").notNull(),
 });
 
-/** A monthly entry (salary, subscription, instalment) suggested on its day until posted or skipped for that month. */
+/** A recurring entry (salary, subscription, instalment, transfer) suggested on its schedule until posted or skipped for that period. */
 export const recurring = sqliteTable("recurring", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  type: text("type", { enum: ["income", "expense"] }).notNull(),
+  type: text("type", { enum: ["income", "expense", "transfer"] }).notNull(),
   amount: integer("amount").notNull(),
   accountId: integer("account_id").notNull().references(() => accounts.id),
-  categoryId: integer("category_id").notNull().references(() => categories.id),
+  toAccountId: integer("to_account_id").references(() => accounts.id),
+  categoryId: integer("category_id").references(() => categories.id),
   note: text("note"),
-  dayOfMonth: integer("day_of_month").notNull(),
+  frequency: text("frequency", { enum: ["monthly", "weekly", "yearly"] }).notNull().default("monthly"),
+  dayOfMonth: integer("day_of_month"),
+  dayOfWeek: integer("day_of_week"),
+  monthOfYear: integer("month_of_year"),
   handledMonth: text("handled_month"),
 });
 

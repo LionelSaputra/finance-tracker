@@ -12,7 +12,7 @@ import { getAiConfig, latestAiInsight } from "@/lib/ai";
 import { requireSession } from "@/lib/auth/session";
 import { loadFinanceData } from "@/lib/data/load";
 import { recapStatus } from "@/lib/data/transactions";
-import { dueDate, dueRecurring } from "@/lib/data/recurring";
+import { dueRecurring, FREQUENCY_LABEL } from "@/lib/data/recurring";
 import { ActionForm } from "@/components/ActionForm";
 import { handleRecurringAction } from "./actions";
 import { addMonths, monthOf, todayJakarta } from "@/lib/dates";
@@ -135,26 +135,31 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
               Jatuh tempo
             </h2>
             <ul className="divide-y divide-rule border-y border-rule">
-              {due.map((r) => (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 text-sm">
-                  <span className="min-w-0">
-                    <span className="block font-medium">
-                      {r.note || r.categoryName}{" "}
-                      <b className={`font-narrow text-base ${r.type === "income" ? "text-aman" : ""}`}>
-                        {r.type === "income" ? "+" : "−"}
-                        {formatIDR(r.amount)}
-                      </b>
+              {due.map((r) => {
+                const title = r.note || (r.type === "transfer" ? `${r.accountName} → ${r.toAccountName ?? "?"}` : (r.categoryName ?? "Transaksi rutin"));
+                const accountText = r.type === "transfer" ? `${r.accountName} → ${r.toAccountName ?? "?"}` : r.accountName;
+                return (
+                  <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 text-sm">
+                    <span className="min-w-0">
+                      <span className="block font-medium">
+                        {title}{" "}
+                        <b className={`font-narrow text-base ${r.type === "income" ? "text-aman" : r.type === "transfer" ? "text-ink-3" : ""}`}>
+                          {r.type === "income" ? "+" : r.type === "expense" ? "−" : ""}
+                          {formatIDR(r.amount)}
+                        </b>
+                      </span>
+                      <span className="block text-xs text-ink-3">
+                        {dateLabel(r.dueOn)} · {accountText}
+                        {r.frequency !== "monthly" ? ` · ${FREQUENCY_LABEL[r.frequency]}` : ""}
+                      </span>
                     </span>
-                    <span className="block text-xs text-ink-3">
-                      {dateLabel(dueDate(r, r.pendingMonth))} · {r.accountName}
+                    <span className="flex gap-2">
+                      <ActionForm action={handleRecurringAction.bind(null, r.id, r.pendingPeriod, "skip")} submitLabel="Lewati" quiet className="flex" />
+                      <ActionForm action={handleRecurringAction.bind(null, r.id, r.pendingPeriod, "post")} submitLabel="Catat" className="flex" />
                     </span>
-                  </span>
-                  <span className="flex gap-2">
-                    <ActionForm action={handleRecurringAction.bind(null, r.id, r.pendingMonth, "skip")} submitLabel="Lewati" quiet className="flex" />
-                    <ActionForm action={handleRecurringAction.bind(null, r.id, r.pendingMonth, "post")} submitLabel="Catat" className="flex" />
-                  </span>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}
