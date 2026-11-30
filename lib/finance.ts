@@ -1,7 +1,14 @@
 import { addMonths, monthOf, monthRange, monthsUntil, sameDayLastMonth } from "./dates";
-import type { Account, Category, Settings, Transaction } from "./db/schema";
+import type { Account, BalanceAdjustment, Category, CategoryBudget, Settings, Transaction } from "./db/schema";
 
-export type FinanceData = { accounts: Account[]; categories: Category[]; txns: Transaction[]; settings: Pick<Settings, "id" | "emergencyMonths"> };
+export type FinanceData = {
+  accounts: Account[];
+  categories: Category[];
+  txns: Transaction[];
+  settings: Pick<Settings, "id" | "emergencyMonths">;
+  budgetHistory?: CategoryBudget[];
+  adjustments?: BalanceAdjustment[];
+};
 
 export type BudgetStatus = "ok" | "warn" | "over";
 
@@ -70,7 +77,7 @@ const inRange = (t: Transaction, r: Range) => t.occurredOn >= r.start && t.occur
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const pct = (part: number, whole: number) => Math.round((part / whole) * 100);
 
-/** Balances including entries up to `asOf` (YYYY-MM-DD); all entries when omitted. */
+/** Balances including entries and reconciliation adjustments up to `asOf` (YYYY-MM-DD); all entries when omitted. */
 export function accountBalances(data: FinanceData, asOf?: string): Map<number, number> {
   const balances = new Map(data.accounts.map((a) => [a.id, a.openingBalance]));
   const add = (id: number, delta: number) => balances.set(id, (balances.get(id) ?? 0) + delta);
@@ -82,6 +89,10 @@ export function accountBalances(data: FinanceData, asOf?: string): Map<number, n
       add(t.accountId, -t.amount);
       add(t.toAccountId, t.amount);
     }
+  }
+  for (const adj of data.adjustments ?? []) {
+    if (asOf && adj.occurredOn > asOf) continue;
+    add(adj.accountId, adj.delta);
   }
   return balances;
 }
@@ -117,11 +128,17 @@ export function computeSnapshot(data: FinanceData, month: string, today: string)
 
   const curByCat = byCategory(cur);
   const prevByCat = byCategory(prev);
+  const budgetOverrides = new Map<string, number | null>();
+  for (const b of data.budgetHistory ?? []) budgetOverrides.set(`${b.categoryId}:${b.month}`, b.amount);
+  const budgetOf = (c: Category, m: string): number | null => {
+    const key = `${c.id}:${m}`;
+    return budgetOverrides.has(key) ? budgetOverrides.get(key)! : c.monthlyBudget;
+  };
   const lines: CategoryLine[] = categories
     .filter((c) => !c.archived || curByCat.has(c.id) || prevByCat.has(c.id))
     .map((c) => {
       const current = curByCat.get(c.id) ?? 0;
-      const budget = c.monthlyBudget;
+      const budget = budgetOf(c, month);
       return {
         id: c.id, name: c.name, kind: c.kind, group: c.group, current, previous: prevByCat.get(c.id) ?? 0, budget,
         status: c.kind === "expense" && budget != null ? budgetStatus(current, budget) : null,
@@ -156,8 +173,8 @@ export function computeSnapshot(data: FinanceData, month: string, today: string)
     .filter((r) => trackingStart != null && r.start >= trackingStart)
     .map((r) => totalOf("expense", r))
     .filter((x) => x > 0);
-  const budgetTotal = sum(categories.filter((c) => !c.archived && c.kind === "expense").map((c) => c.monthlyBudget ?? 0));
-  const avgMonthlyExpense = pastTotals.length ? Math.round(sum(pastTotals) / pastTotals.length) : budgetTotal > 0 ? budgetTotal : null;
+  const currentBudgetTotal = sum(categories.filter((c) => !c.archived && c.kind === "expense").map((c) => budgetOf(c, currentMonth) ?? 0));
+  const avgMonthlyExpense = pastTotals.length ? Math.round(sum(pastTotals) / pastTotals.length) : currentBudgetTotal > 0 ? currentBudgetTotal : null;
 
   const emergencyCurrent = balanceOfKind("emergency");
   const emergency =
@@ -171,8 +188,11 @@ export function computeSnapshot(data: FinanceData, month: string, today: string)
   const spentThisMonth = byCategory(monthRange(currentMonth));
   const budgetLeft = sum(
     categories
-      .filter((c) => !c.archived && c.kind === "expense" && c.monthlyBudget != null)
-      .map((c) => Math.max(0, c.monthlyBudget! - (spentThisMonth.get(c.id) ?? 0))),
+      .filter((c) => !c.archived && c.kind === "expense")
+      .map((c) => {
+        const b = budgetOf(c, currentMonth);
+        return b == null ? 0 : Math.max(0, b - (spentThisMonth.get(c.id) ?? 0));
+      }),
   );
   // Reserve the larger of unspent budgets and the unspent part of a usual month, so missing or partial budgets never free up living money.
   const usualLeft = avgMonthlyExpense == null ? 0 : Math.max(0, avgMonthlyExpense - totalOf("expense", monthRange(currentMonth)));
@@ -197,8 +217,9 @@ export function computeSnapshot(data: FinanceData, month: string, today: string)
     });
 
   // Allowance = the larger of total budgets and a usual month, the same caution the safe-to-trade reserve uses.
-  const usual = Math.max(budgetTotal, avgMonthlyExpense ?? 0);
-  const pace = monthPace(month, today, usual > 0 ? usual : null, budgetTotal >= (avgMonthlyExpense ?? 0) ? "budget" : "average", flows);
+  const monthBudgetTotal = sum(categories.filter((c) => !c.archived && c.kind === "expense").map((c) => budgetOf(c, month) ?? 0));
+  const usual = Math.max(monthBudgetTotal, avgMonthlyExpense ?? 0);
+  const pace = monthPace(month, today, usual > 0 ? usual : null, monthBudgetTotal >= (avgMonthlyExpense ?? 0) ? "budget" : "average", flows);
 
   return {
     month, income, expense, categories: lines, split, avgMonthlyExpense, emergency, goals, safeToTrade, pace,

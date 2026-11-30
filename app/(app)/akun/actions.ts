@@ -45,8 +45,9 @@ export async function adjustBalanceAction(id: number, _prev: ActionState, fd: Fo
   return guarded(() => {
     const actual = parseBalance(formText(fd, "actual"));
     if (actual == null) throw new DomainError("Saldo tidak valid");
-    adjustBalance(getDb(), id, actual);
-    revalidatePath("/akun");
+    const note = formText(fd, "note") || null;
+    adjustBalance(getDb(), id, actual, note);
+    revalidatePath("/", "layout");
   }, "Saldo disesuaikan");
 }
 

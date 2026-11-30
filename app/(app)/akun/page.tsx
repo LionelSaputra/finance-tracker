@@ -4,7 +4,7 @@ import { requireSession } from "@/lib/auth/session";
 import { loadFinanceData } from "@/lib/data/load";
 import { todayJakarta } from "@/lib/dates";
 import { getDb } from "@/lib/db";
-import type { Account } from "@/lib/db/schema";
+import type { Account, BalanceAdjustment } from "@/lib/db/schema";
 import { accountBalances } from "@/lib/finance";
 import { ACCOUNT_KIND_LABEL, dateLabel } from "@/lib/labels";
 import { formatIDR } from "@/lib/money";
@@ -39,6 +39,10 @@ export default async function AkunPage() {
   const data = loadFinanceData(getDb());
   const balances = accountBalances(data, todayJakarta());
   const active = data.accounts.filter((a) => !a.archived);
+  const adjustmentsByAccount = new Map<number, BalanceAdjustment[]>();
+  for (const adj of [...(data.adjustments ?? [])].sort((a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.id - a.id)) {
+    adjustmentsByAccount.set(adj.accountId, [...(adjustmentsByAccount.get(adj.accountId) ?? []), adj]);
+  }
 
   return (
     <div className="mx-auto max-w-2xl space-y-7 py-5">
@@ -58,6 +62,7 @@ export default async function AkunPage() {
             <div className="divide-y divide-rule">
             {list.map((a) => {
               const balance = balances.get(a.id) ?? 0;
+              const accAdjustments = adjustmentsByAccount.get(a.id) ?? [];
               return (
                 <details key={a.id} className="group py-3">
                   <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2">
@@ -81,7 +86,32 @@ export default async function AkunPage() {
                         Saldo nyata sekarang
                       </label>
                       <input id={`actual-${a.id}`} name="actual" defaultValue={plain.format(balance)} required className={inputClass} />
+                      <input name="note" maxLength={500} placeholder="Catatan penyesuaian (opsional)" className={inputClass} aria-label={`Catatan penyesuaian ${a.name}`} />
                     </ActionForm>
+                    {accAdjustments.length > 0 && (
+                      <details className="border-t border-rule pt-3">
+                        <summary className="cursor-pointer text-sm font-medium text-ink-2 hover:text-ink">
+                          Riwayat penyesuaian ({accAdjustments.length})
+                        </summary>
+                        <ul className="mt-2 divide-y divide-rule text-sm">
+                          {accAdjustments.map((adj) => (
+                            <li key={adj.id} className="flex items-baseline justify-between gap-3 py-2">
+                              <div className="min-w-0">
+                                <span className="text-ink-2">{dateLabel(adj.occurredOn)}</span>
+                                {adj.note && <p className="truncate text-xs text-ink-3">{adj.note}</p>}
+                              </div>
+                              <div className="shrink-0 text-right">
+                                <span className={`font-narrow font-bold ${adj.delta > 0 ? "text-aman" : adj.delta < 0 ? "text-merah" : "text-ink-3"}`}>
+                                  {adj.delta > 0 ? "+" : adj.delta < 0 ? "−" : ""}
+                                  {formatIDR(Math.abs(adj.delta))}
+                                </span>
+                                <span className="block text-xs text-ink-3">→ {formatIDR(adj.actualBalance)}</span>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
                     <ActionForm action={archiveAccountAction.bind(null, a.id)} submitLabel="Arsipkan akun" danger confirm={`Arsipkan ${a.name}?`} />
                   </div>
                 </details>
