@@ -76,8 +76,40 @@ export const recurring = sqliteTable("recurring", {
   handledMonth: text("handled_month"),
 });
 
+/** Per-month budget override for an expense category; null amount explicitly clears a default budget for that month. */
+export const categoryBudgets = sqliteTable(
+  "category_budgets",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    categoryId: integer("category_id").notNull().references(() => categories.id),
+    month: text("month").notNull(),
+    amount: integer("amount"),
+  },
+  (t) => [
+    uniqueIndex("category_budgets_category_month").on(t.categoryId, t.month),
+    check("category_budgets_amount_non_negative", sql`${t.amount} IS NULL OR ${t.amount} >= 0`),
+  ],
+);
+
+/** Dated reconciliation log applied on occurredOn instead of mutating opening_balance retroactively. */
+export const balanceAdjustments = sqliteTable(
+  "balance_adjustments",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    accountId: integer("account_id").notNull().references(() => accounts.id),
+    occurredOn: text("occurred_on").notNull(),
+    delta: integer("delta").notNull(),
+    actualBalance: integer("actual_balance").notNull(),
+    note: text("note"),
+    createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => [index("balance_adjustments_account_occurred").on(t.accountId, t.occurredOn)],
+);
+
 export type Account = typeof accounts.$inferSelect;
 export type Category = typeof categories.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;
 export type Settings = typeof settings.$inferSelect;
 export type Recurring = typeof recurring.$inferSelect;
+export type CategoryBudget = typeof categoryBudgets.$inferSelect;
+export type BalanceAdjustment = typeof balanceAdjustments.$inferSelect;

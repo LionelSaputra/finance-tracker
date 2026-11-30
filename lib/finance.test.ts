@@ -41,6 +41,18 @@ describe("accountBalances", () => {
     // A salary recorded ahead of time must not raise today's safe amount.
     expect(computeSnapshot(d, "2026-12", "2026-12-05").safeToTrade.freeCash).toBe(500_000);
   });
+
+  it("applies dated reconciliation adjustments only on or after occurredOn", () => {
+    const a = acc({ name: "Dompet", kind: "spending", openingBalance: 1_000_000 });
+    const makan = cat({ name: "Makan", kind: "expense", group: "needs" });
+    const d: FinanceData = {
+      ...data([a], [makan], [tx({ occurredOn: "2026-11-10", type: "expense", amount: 200_000, accountId: a.id, categoryId: makan.id })]),
+      adjustments: [{ id: 1, accountId: a.id, occurredOn: "2026-11-20", delta: 150_000, actualBalance: 950_000, note: "Selisih tunai", createdAt: "" }],
+    };
+    expect(accountBalances(d, "2026-11-19").get(a.id)).toBe(800_000);
+    expect(accountBalances(d, "2026-11-20").get(a.id)).toBe(950_000);
+    expect(accountBalances(d).get(a.id)).toBe(950_000);
+  });
 });
 
 describe("budgetStatus", () => {
@@ -198,6 +210,32 @@ describe("computeSnapshot", () => {
     const laptop = acc({ name: "Laptop", kind: "savings", openingBalance: 3_000_000, targetAmount: 12_000_000, targetDate: "2027-05-27" });
     const snap = computeSnapshot(data([laptop], [], []), "2026-11", "2026-11-27");
     expect(snap.goals[0]).toMatchObject({ name: "Laptop", target: 12_000_000, balance: 3_000_000, progressPct: 25, neededPerMonth: 1_500_000 });
+  });
+
+  it("resolves per-month budgets from budgetHistory without altering other months", () => {
+    const dompet = acc({ name: "Dompet", kind: "spending", openingBalance: 10_000_000 });
+    const makan = cat({ name: "Makan", kind: "expense", group: "needs", monthlyBudget: 3_000_000 });
+    const hiburan = cat({ name: "Hiburan", kind: "expense", group: "wants", monthlyBudget: 1_000_000 });
+    const d: FinanceData = {
+      ...data([dompet], [makan, hiburan], [
+        tx({ occurredOn: "2026-11-10", type: "expense", amount: 2_500_000, accountId: dompet.id, categoryId: makan.id }),
+        tx({ occurredOn: "2026-12-05", type: "expense", amount: 2_500_000, accountId: dompet.id, categoryId: makan.id }),
+      ]),
+      budgetHistory: [
+        { id: 1, categoryId: makan.id, month: "2026-12", amount: 2_000_000 },
+        { id: 2, categoryId: hiburan.id, month: "2026-12", amount: null },
+      ],
+    };
+    const nov = computeSnapshot(d, "2026-11", "2026-12-10");
+    const dec = computeSnapshot(d, "2026-12", "2026-12-10");
+    // November falls back to categories.monthlyBudget untouched by December overrides.
+    expect(nov.categories.find((c) => c.id === makan.id)).toMatchObject({ budget: 3_000_000, status: "warn" });
+    expect(nov.categories.find((c) => c.id === hiburan.id)).toMatchObject({ budget: 1_000_000 });
+    expect(nov.pace.allowance).toBe(4_000_000);
+    // December uses its own overrides (including explicit null clearing hiburan).
+    expect(dec.categories.find((c) => c.id === makan.id)).toMatchObject({ budget: 2_000_000, status: "over" });
+    expect(dec.categories.find((c) => c.id === hiburan.id)).toMatchObject({ budget: null, status: null });
+    expect(dec.pace.allowance).toBe(2_000_000);
   });
 });
 

@@ -9,7 +9,7 @@ import { accountBalances } from "../finance";
 import { MAX_AMOUNT } from "../money";
 import { categoryInputSchema, txnInputSchema } from "../validation";
 import { adjustBalance, archiveAccount, createAccount } from "./accounts";
-import { createCategory, listCategoriesByUsage } from "./categories";
+import { createCategory, listCategoriesByUsage, setMonthlyBudget } from "./categories";
 import { loadAccounts, loadCategories, loadFinanceData, loadSettings, updateSettings } from "./load";
 import { createTransaction, deleteTransaction, lastUsedAccountId, listTransactions, recapStatus, updateTransaction } from "./transactions";
 
@@ -123,17 +123,32 @@ describe("transactions", () => {
 });
 
 describe("accounts", () => {
-  it("adjusts the opening balance so the computed balance matches reality", () => {
-    createTransaction(db, { ...expense(), amount: 300_000 });
-    adjustBalance(db, dompet, 1_000_000);
+  it("records a dated reconciliation adjustment without mutating openingBalance or past balances", () => {
+    createTransaction(db, { ...expense(), occurredOn: "2026-11-20", amount: 300_000 });
+    adjustBalance(db, dompet, 1_000_000, "Cek fisik dompet", "2026-11-25");
+    const loaded = loadFinanceData(db);
+    // Opening balance and historical balance before the adjustment date remain untouched.
+    expect(loaded.accounts.find((a) => a.id === dompet)?.openingBalance).toBe(0);
+    expect(accountBalances(loaded, "2026-11-24").get(dompet)).toBe(-300_000);
+    expect(accountBalances(loaded, "2026-11-25").get(dompet)).toBe(1_000_000);
     expect(balanceOf(dompet)).toBe(1_000_000);
-    expect(loadFinanceData(db).accounts.find((a) => a.id === dompet)?.openingBalance).toBe(1_300_000);
+    expect(loaded.adjustments).toHaveLength(1);
+    expect(loaded.adjustments![0]).toMatchObject({
+      accountId: dompet,
+      occurredOn: "2026-11-25",
+      delta: 1_300_000,
+      actualBalance: 1_000_000,
+      note: "Cek fisik dompet",
+    });
   });
 
   it("adjusts against today's balance, not future-dated entries", () => {
     createTransaction(db, { ...expense(), occurredOn: "2999-01-01", amount: 300_000 });
     adjustBalance(db, dompet, 1_000_000);
-    expect(loadFinanceData(db).accounts.find((a) => a.id === dompet)?.openingBalance).toBe(1_000_000);
+    const loaded = loadFinanceData(db);
+    expect(loaded.accounts.find((a) => a.id === dompet)?.openingBalance).toBe(0);
+    expect(accountBalances(loaded, todayJakarta()).get(dompet)).toBe(1_000_000);
+    expect(loaded.adjustments?.[0]).toMatchObject({ accountId: dompet, occurredOn: todayJakarta(), delta: 1_000_000, actualBalance: 1_000_000, note: null });
   });
 
   it("refuses to archive an account with money coming in later", () => {
@@ -148,12 +163,37 @@ describe("accounts", () => {
     adjustBalance(db, sisa, 0);
     archiveAccount(db, sisa);
     expect(loadFinanceData(db).accounts.find((a) => a.id === sisa)?.archived).toBe(true);
+    expect(() => adjustBalance(db, sisa, 10_000)).toThrow("Akun sudah diarsip");
   });
 });
 
 describe("categories and settings", () => {
   it("rejects duplicate category names of the same kind", () => {
     expect(() => createCategory(db, { name: "Makan", kind: "expense", group: "needs", monthlyBudget: null })).toThrow("Kategori sudah ada");
+  });
+
+  it("stores per-month budgets without altering other months or the default", () => {
+    const makanId = catId("Makan");
+    setMonthlyBudget(db, makanId, "2026-11", 2_000_000);
+    setMonthlyBudget(db, makanId, "2026-12", 3_500_000);
+    // Updating Dec again overwrites Dec in place without touching Nov.
+    setMonthlyBudget(db, makanId, "2026-12", 4_000_000);
+    let history = loadFinanceData(db).budgetHistory ?? [];
+    expect(history.filter((b) => b.categoryId === makanId)).toHaveLength(2);
+    expect(history.find((b) => b.categoryId === makanId && b.month === "2026-11")?.amount).toBe(2_000_000);
+    expect(history.find((b) => b.categoryId === makanId && b.month === "2026-12")?.amount).toBe(4_000_000);
+
+    // Clearing Dec stores null for Dec while Nov stays 2.000.000.
+    setMonthlyBudget(db, makanId, "2026-12", null);
+    history = loadFinanceData(db).budgetHistory ?? [];
+    expect(history.find((b) => b.categoryId === makanId && b.month === "2026-11")?.amount).toBe(2_000_000);
+    expect(history.find((b) => b.categoryId === makanId && b.month === "2026-12")?.amount).toBeNull();
+
+    // Validation guards.
+    expect(() => setMonthlyBudget(db, makanId, "2026-13", 100_000)).toThrow("Bulan tidak valid");
+    expect(() => setMonthlyBudget(db, makanId, "2026-12", -1)).toThrow("Budget tidak valid");
+    expect(() => setMonthlyBudget(db, catId("Gaji"), "2026-12", 100_000)).toThrow("Budget hanya untuk kategori pengeluaran");
+    expect(() => setMonthlyBudget(db, 9999, "2026-12", 100_000)).toThrow("Kategori tidak ditemukan");
   });
 
   it("orders categories by recent usage", () => {

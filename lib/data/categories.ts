@@ -1,7 +1,8 @@
 import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { todayJakarta } from "../dates";
 import type { Db } from "../db";
-import { categories, transactions, type Category } from "../db/schema";
+import { categories, categoryBudgets, transactions, type Category } from "../db/schema";
+import { MAX_AMOUNT } from "../money";
 import { categoryInputSchema, DomainError, type CategoryInput } from "../validation";
 
 const parse = (db: Db, input: CategoryInput, exceptId?: number) => {
@@ -26,6 +27,21 @@ export function updateCategory(db: Db, id: number, input: CategoryInput): void {
 
 export function archiveCategory(db: Db, id: number): void {
   db.update(categories).set({ archived: true }).where(eq(categories.id, id)).run();
+}
+
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** Sets or clears a category's budget for a specific YYYY-MM month without altering other months. */
+export function setMonthlyBudget(db: Db, categoryId: number, month: string, amount: number | null): void {
+  if (!MONTH_RE.test(month)) throw new DomainError("Bulan tidak valid");
+  if (amount != null && (!Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT)) throw new DomainError("Budget tidak valid");
+  const cat = db.select().from(categories).where(eq(categories.id, categoryId)).get();
+  if (!cat) throw new DomainError("Kategori tidak ditemukan");
+  if (cat.kind !== "expense") throw new DomainError("Budget hanya untuk kategori pengeluaran");
+  db.insert(categoryBudgets)
+    .values({ categoryId, month, amount: amount ?? null })
+    .onConflictDoUpdate({ target: [categoryBudgets.categoryId, categoryBudgets.month], set: { amount: amount ?? null } })
+    .run();
 }
 
 /** Active categories of one kind, most used in the last 90 days first, then by name. */

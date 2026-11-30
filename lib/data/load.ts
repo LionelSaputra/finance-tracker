@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "../db";
-import { accounts, categories, settings, transactions } from "../db/schema";
+import { accounts, balanceAdjustments, categories, categoryBudgets, settings, transactions } from "../db/schema";
 import type { FinanceData } from "../finance";
 import { settingsInputSchema, type SettingsInput } from "../validation";
 
@@ -22,6 +22,8 @@ export function loadFinanceData(db: Db): FinanceData {
     accounts: loadAccounts(db),
     categories: loadCategories(db),
     txns: db.select().from(transactions).all(),
+    budgetHistory: db.select().from(categoryBudgets).all(),
+    adjustments: db.select().from(balanceAdjustments).all(),
     settings: loadSettings(db),
   };
 }
