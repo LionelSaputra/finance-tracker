@@ -2,7 +2,7 @@ import Link from "next/link";
 import { TransactionForm } from "@/components/TransactionForm";
 import { requireSession } from "@/lib/auth/session";
 import { listCategoriesByUsage } from "@/lib/data/categories";
-import { loadFinanceData } from "@/lib/data/load";
+import { loadAccounts } from "@/lib/data/load";
 import { lastUsedAccountId } from "@/lib/data/transactions";
 import { todayJakarta } from "@/lib/dates";
 import { getDb } from "@/lib/db";
@@ -12,7 +12,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 export default async function NewTransactionPage({ searchParams }: PageProps<"/transaksi/baru">) {
   await requireSession();
   const db = getDb();
-  const accounts = loadFinanceData(db).accounts.filter((a) => !a.archived);
+  const accounts = loadAccounts(db).filter((a) => !a.archived);
   if (!accounts.length) {
     return (
       <p className="py-8 text-ink-2">

@@ -2,7 +2,7 @@ import { logout } from "@/app/(auth)/login/actions";
 import { ActionForm } from "@/components/ActionForm";
 import { inputClass, outlineButton } from "@/components/styles";
 import { requireSession } from "@/lib/auth/session";
-import { loadFinanceData } from "@/lib/data/load";
+import { loadAccounts, loadCategories, loadSettings } from "@/lib/data/load";
 import { getDb } from "@/lib/db";
 import type { Category } from "@/lib/db/schema";
 import { GROUP_LABEL } from "@/lib/labels";
@@ -32,11 +32,13 @@ function GroupSelect({ value }: { value?: Category["group"] }) {
 
 export default async function PengaturanPage() {
   await requireSession();
-  const data = loadFinanceData(getDb());
-  const active = data.categories.filter((c) => !c.archived);
+  const db = getDb();
+  const accounts = loadAccounts(db);
+  const active = loadCategories(db).filter((c) => !c.archived);
+  const settings = loadSettings(db);
   const tokenSet = (process.env.TRADING_API_TOKEN?.length ?? 0) >= 32;
-  const ai = aiSettingsView(getDb());
-  const rutin = listRecurring(getDb());
+  const ai = aiSettingsView(db);
+  const rutin = listRecurring(db);
   const theme = (await cookies()).get("theme")?.value ?? "auto";
 
   return (
@@ -55,7 +57,7 @@ export default async function PengaturanPage() {
           <label htmlFor="emergencyMonths" className="text-sm text-ink-2">
             Target (bulan pengeluaran)
           </label>
-          <input id="emergencyMonths" name="emergencyMonths" type="number" min={1} max={24} defaultValue={data.settings.emergencyMonths} className={`${inputClass} w-24`} />
+          <input id="emergencyMonths" name="emergencyMonths" type="number" min={1} max={24} defaultValue={settings.emergencyMonths} className={`${inputClass} w-24`} />
         </ActionForm>
       </section>
 
@@ -130,7 +132,7 @@ export default async function PengaturanPage() {
             ))}
           </ul>
         )}
-        <RecurringForm accounts={data.accounts.filter((a) => !a.archived)} categories={active} />
+        <RecurringForm accounts={accounts.filter((a) => !a.archived)} categories={active} />
       </section>
 
       {(["income", "expense"] as const).map((kind) => (

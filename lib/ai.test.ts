@@ -1,10 +1,14 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { aiCostLabel } from "@/components/AiInsightCard";
 import { aiSettingsView, buildAiSummary, getAiConfig, latestAiInsight, requestAiInsight, saveAiSettings, type AiClient } from "./ai";
+import { isEncrypted } from "./auth/crypto";
 import { adjustBalance, createAccount } from "./data/accounts";
 import { loadFinanceData } from "./data/load";
 import { createTransaction } from "./data/transactions";
 import { createDb, type Db } from "./db";
 import { migrateDb } from "./db/migrate";
+import { settings } from "./db/schema";
 import { seedDefaults } from "./db/seed";
 import { computeSnapshot } from "./finance";
 
@@ -73,6 +77,30 @@ describe("AI settings", () => {
     expect(params).not.toHaveProperty("output_config");
     expect(params).not.toHaveProperty("betas");
     expect(String(params.system)).toContain("HANYA dengan satu objek JSON");
+  });
+
+  it("encrypts aiApiKey at rest when SESSION_SECRET is set and still reads legacy plaintext keys", () => {
+    vi.stubEnv("SESSION_SECRET", "0123456789abcdef0123456789abcdef");
+    saveAiSettings(db, { apiKey: "sk-ant-api03-encrypted-key-9876", model: "claude-sonnet-5-5" });
+    const raw = db.select({ key: settings.aiApiKey }).from(settings).where(eq(settings.id, 1)).get()?.key;
+    expect(raw).toBeTruthy();
+    expect(isEncrypted(raw!)).toBe(true);
+    expect(raw).not.toContain("sk-ant-api03-encrypted-key-9876");
+    expect(getAiConfig(db)?.apiKey).toBe("sk-ant-api03-encrypted-key-9876");
+    expect(aiSettingsView(db).keyHint).toBe("9876");
+
+    // Legacy plaintext row stored before encryption was introduced still works.
+    db.update(settings).set({ aiApiKey: "sk-ant-legacy-plaintext-4321" }).where(eq(settings.id, 1)).run();
+    expect(getAiConfig(db)?.apiKey).toBe("sk-ant-legacy-plaintext-4321");
+    expect(aiSettingsView(db).keyHint).toBe("4321");
+  });
+
+  it("derives approximate cost labels from the active model and endpoint", () => {
+    expect(aiCostLabel("claude-opus-5-5")).toBe("≈ Rp1.000 per permintaan");
+    expect(aiCostLabel("claude-sonnet-5-5")).toBe("≈ Rp500 per permintaan");
+    expect(aiCostLabel("claude-haiku-5-5")).toBe("≈ Rp25 per permintaan");
+    expect(aiCostLabel("claude-opus-5-5", true)).toBe("claude-opus-5-5");
+    expect(aiCostLabel("custom-model-v1")).toBe("custom-model-v1");
   });
 });
 

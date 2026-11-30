@@ -8,7 +8,7 @@ import { PaceCalendar } from "@/components/PaceCalendar";
 import { SafeToTradeCard } from "@/components/SafeToTradeCard";
 import { SpendingTrend } from "@/components/SpendingTrend";
 import { SuggestionList } from "@/components/SuggestionList";
-import { aiEnabled, latestAiInsight } from "@/lib/ai";
+import { getAiConfig, latestAiInsight } from "@/lib/ai";
 import { requireSession } from "@/lib/auth/session";
 import { loadFinanceData } from "@/lib/data/load";
 import { recapStatus } from "@/lib/data/transactions";
@@ -193,7 +193,12 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
           <SuggestionList items={suggestions} />
         </section>
 
-        {aiEnabled(db) && <AiInsightCard month={month} monthName={monthLabel(month)} insight={latestAiInsight(db, month)} />}
+        {(() => {
+          const aiConfig = getAiConfig(db);
+          return aiConfig ? (
+            <AiInsightCard month={month} monthName={monthLabel(month)} insight={latestAiInsight(db, month)} model={aiConfig.model} customEndpoint={aiConfig.baseUrl != null} />
+          ) : null;
+        })()}
 
         <SpendingTrend months={monthlySpending(data, isCurrent ? current : month, 6)} viewed={month} current={current} />
 

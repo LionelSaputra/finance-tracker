@@ -80,11 +80,13 @@ export function listTransactions(db: Db, f: { month: string; categoryId?: number
   const q = f.q?.trim().toLowerCase();
   const idsNamed = (m: Map<number, string>) => [...m].filter(([, n]) => q && n.toLowerCase().includes(q)).map(([id]) => id);
   const amount = q ? parseRupiah(q) : null;
+  const matchedAccounts = idsNamed(accName);
   const search = q
     ? or(
         sql`lower(${transactions.note}) LIKE ${`%${q.replace(/[%_!]/g, "!$&")}%`} ESCAPE '!'`,
         inArray(transactions.categoryId, idsNamed(catName)),
-        inArray(transactions.accountId, idsNamed(accName)),
+        inArray(transactions.accountId, matchedAccounts),
+        inArray(transactions.toAccountId, matchedAccounts),
         amount != null ? eq(transactions.amount, amount) : undefined,
       )
     : undefined;

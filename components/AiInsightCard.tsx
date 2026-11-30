@@ -6,14 +6,36 @@ const BADGE = { tinggi: "text-merah", sedang: "text-mepet", rendah: "text-ink-3"
 const when = (sqlTs: string) =>
   new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(`${sqlTs.replace(" ", "T")}Z`));
 
-export function AiInsightCard({ month, monthName, insight }: { month: string; monthName: string; insight: AiInsight | null }) {
+export function aiCostLabel(model?: string, customEndpoint?: boolean): string | null {
+  if (!model) return null;
+  if (customEndpoint) return model;
+  if (/^claude-opus/i.test(model)) return "≈ Rp1.000 per permintaan";
+  if (/^claude-sonnet/i.test(model)) return "≈ Rp500 per permintaan";
+  if (/^claude-haiku/i.test(model)) return "≈ Rp25 per permintaan";
+  return model;
+}
+
+export function AiInsightCard({
+  month,
+  monthName,
+  insight,
+  model,
+  customEndpoint,
+}: {
+  month: string;
+  monthName: string;
+  insight: AiInsight | null;
+  model?: string;
+  customEndpoint?: boolean;
+}) {
+  const costLabel = aiCostLabel(model, customEndpoint);
   return (
     <section aria-labelledby="saran-ai" className="space-y-2">
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="saran-ai" className="font-narrow text-xl font-bold">
           Saran AI
         </h2>
-        <span className="text-xs text-ink-3">≈ Rp1.000 per permintaan</span>
+        {costLabel && <span className="text-xs text-ink-3">{costLabel}</span>}
       </div>
       {insight ? (
         <details>

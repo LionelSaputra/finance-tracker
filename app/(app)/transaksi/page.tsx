@@ -2,7 +2,7 @@ import Link from "next/link";
 import { inputClass, outlineButton } from "@/components/styles";
 import { MonthNav, pickMonth } from "@/components/MonthNav";
 import { requireSession } from "@/lib/auth/session";
-import { loadFinanceData } from "@/lib/data/load";
+import { loadAccounts, loadCategories } from "@/lib/data/load";
 import { listTransactions } from "@/lib/data/transactions";
 import { monthOf, todayJakarta } from "@/lib/dates";
 import { getDb } from "@/lib/db";
@@ -19,7 +19,8 @@ export default async function TransaksiPage({ searchParams }: PageProps<"/transa
   const categoryId = Number(one(sp.kategori)) || undefined;
   const accountId = Number(one(sp.akun)) || undefined;
   const db = getDb();
-  const data = loadFinanceData(db);
+  const categories = loadCategories(db);
+  const accounts = loadAccounts(db);
   const q = one(sp.q)?.trim().slice(0, 50) || undefined;
   const rows = listTransactions(db, { month, categoryId, accountId, q });
   const qs = (m: string) => `/transaksi?${new URLSearchParams({ bulan: m, ...(categoryId ? { kategori: String(categoryId) } : {}), ...(accountId ? { akun: String(accountId) } : {}) })}`;
@@ -52,7 +53,7 @@ export default async function TransaksiPage({ searchParams }: PageProps<"/transa
         <input type="hidden" name="bulan" value={month} />
         <select name="kategori" defaultValue={categoryId ?? ""} className={inputClass} aria-label="Filter kategori">
           <option value="">Semua kategori</option>
-          {data.categories.map((c) => (
+          {categories.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
             </option>
@@ -60,7 +61,7 @@ export default async function TransaksiPage({ searchParams }: PageProps<"/transa
         </select>
         <select name="akun" defaultValue={accountId ?? ""} className={inputClass} aria-label="Filter akun">
           <option value="">Semua akun</option>
-          {data.accounts.map((a) => (
+          {accounts.map((a) => (
             <option key={a.id} value={a.id}>
               {a.name}
             </option>

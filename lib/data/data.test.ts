@@ -10,7 +10,7 @@ import { MAX_AMOUNT } from "../money";
 import { categoryInputSchema, txnInputSchema } from "../validation";
 import { adjustBalance, archiveAccount, createAccount } from "./accounts";
 import { createCategory, listCategoriesByUsage } from "./categories";
-import { loadFinanceData, updateSettings } from "./load";
+import { loadAccounts, loadCategories, loadFinanceData, loadSettings, updateSettings } from "./load";
 import { createTransaction, deleteTransaction, lastUsedAccountId, listTransactions, recapStatus, updateTransaction } from "./transactions";
 
 let db: Db;
@@ -169,19 +169,30 @@ describe("categories and settings", () => {
     updateSettings(db, { emergencyMonths: 3 });
     expect(loadFinanceData(db).settings.emergencyMonths).toBe(3);
   });
+
+  it("loads accounts, categories and settings via lightweight loaders", () => {
+    expect(loadAccounts(db).map((a) => a.name)).toEqual(["Dompet", "BCA"]);
+    expect(loadCategories(db).some((c) => c.name === "Makan")).toBe(true);
+    expect(loadSettings(db)).toEqual({ id: 1, emergencyMonths: 6 });
+    updateSettings(db, { emergencyMonths: 9 });
+    expect(loadSettings(db)).toEqual({ id: 1, emergencyMonths: 9 });
+  });
 });
 
 describe("transaction search", () => {
-  it("searches every month by note, category, account or exact amount, and treats % literally", () => {
+  it("searches every month by note, category, account (including transfer destination) or exact amount, and treats % literally", () => {
+    const tabungan = createAccount(db, { name: "Tabungan Mandiri", kind: "savings", openingBalance: 0 });
     createTransaction(db, { ...expense(), occurredOn: "2026-09-02", note: "Bensin motor" });
     createTransaction(db, { ...expense(), occurredOn: "2026-11-03", amount: 500_000, categoryId: catId("Hiburan"), note: "Diskon 50% konser" });
     createTransaction(db, { ...expense(), occurredOn: "2026-11-04", accountId: bank, note: null });
+    createTransaction(db, { occurredOn: "2026-11-05", type: "transfer", amount: 250_000, accountId: bank, toAccountId: tabungan, note: "Setor bulanan" });
     const notes = (q: string) => listTransactions(db, { month: "2026-11", q }).map((r) => r.note);
     expect(notes("bensin")).toEqual(["Bensin motor"]);
     expect(notes("HIBURAN")).toEqual(["Diskon 50% konser"]);
     expect(notes("500.000")).toEqual(["Diskon 50% konser"]);
     expect(notes("50%")).toEqual(["Diskon 50% konser"]);
-    expect(listTransactions(db, { month: "2026-11", q: "bca" })).toHaveLength(1);
+    expect(listTransactions(db, { month: "2026-11", q: "bca" })).toHaveLength(2);
+    expect(notes("mandiri")).toEqual(["Setor bulanan"]);
     expect(notes("tidak-ada")).toEqual([]);
   });
 });

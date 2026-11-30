@@ -5,7 +5,7 @@ import { formText, guarded, type ActionState } from "@/lib/action";
 import { saveAiSettings } from "@/lib/ai";
 import { requireSession } from "@/lib/auth/session";
 import { archiveCategory, createCategory, updateCategory } from "@/lib/data/categories";
-import { loadFinanceData, updateSettings } from "@/lib/data/load";
+import { loadCategories, updateSettings } from "@/lib/data/load";
 import { getDb } from "@/lib/db";
 import { createRecurring, deleteRecurring } from "@/lib/data/recurring";
 import { formId } from "@/lib/action";
@@ -20,17 +20,17 @@ export async function createCategoryAction(_prev: ActionState, fd: FormData): Pr
   return guarded(() => {
     const kind = formText(fd, "kind") as Category["kind"];
     createCategory(getDb(), { name: formText(fd, "name"), kind, group: kind === "expense" ? group(fd) : null, monthlyBudget: null });
-    revalidatePath("/pengaturan");
+    revalidatePath("/", "layout");
   }, "Kategori ditambahkan");
 }
 
 export async function updateCategoryAction(id: number, _prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireSession();
   return guarded(() => {
-    const c = loadFinanceData(getDb()).categories.find((x) => x.id === id);
+    const c = loadCategories(getDb()).find((x) => x.id === id);
     if (!c) throw new DomainError("Kategori tidak ditemukan");
     updateCategory(getDb(), id, { name: formText(fd, "name"), kind: c.kind, group: c.kind === "expense" ? group(fd) : null, monthlyBudget: c.monthlyBudget });
-    revalidatePath("/pengaturan");
+    revalidatePath("/", "layout");
   });
 }
 
@@ -38,7 +38,7 @@ export async function archiveCategoryAction(id: number, _prev: ActionState, _fd:
   await requireSession();
   return guarded(() => {
     archiveCategory(getDb(), id);
-    revalidatePath("/pengaturan");
+    revalidatePath("/", "layout");
   }, "Kategori diarsip");
 }
 
@@ -46,7 +46,7 @@ export async function settingsAction(_prev: ActionState, fd: FormData): Promise<
   await requireSession();
   return guarded(() => {
     updateSettings(getDb(), { emergencyMonths: Number(formText(fd, "emergencyMonths")) });
-    revalidatePath("/pengaturan");
+    revalidatePath("/", "layout");
   });
 }
 

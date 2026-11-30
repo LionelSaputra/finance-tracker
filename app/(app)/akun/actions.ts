@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { formText, guarded, type ActionState } from "@/lib/action";
 import { requireSession } from "@/lib/auth/session";
 import { adjustBalance, archiveAccount, createAccount, updateAccount } from "@/lib/data/accounts";
-import { loadFinanceData } from "@/lib/data/load";
+import { loadAccounts } from "@/lib/data/load";
 import { getDb } from "@/lib/db";
 import type { Account } from "@/lib/db/schema";
 import { parseBalance, parseRupiah } from "@/lib/money";
@@ -26,17 +26,17 @@ export async function createAccountAction(_prev: ActionState, fd: FormData): Pro
   await requireSession();
   return guarded(() => {
     createAccount(getDb(), { ...fields(fd), openingBalance: parseBalance(formText(fd, "openingBalance") || "0") ?? NaN });
-    revalidatePath("/akun");
+    revalidatePath("/", "layout");
   }, "Akun ditambahkan");
 }
 
 export async function updateAccountAction(id: number, _prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireSession();
   return guarded(() => {
-    const acc = loadFinanceData(getDb()).accounts.find((a) => a.id === id);
+    const acc = loadAccounts(getDb()).find((a) => a.id === id);
     if (!acc) throw new DomainError("Akun tidak ditemukan");
     updateAccount(getDb(), id, { ...fields(fd), openingBalance: acc.openingBalance });
-    revalidatePath("/akun");
+    revalidatePath("/", "layout");
   });
 }
 
@@ -46,7 +46,7 @@ export async function adjustBalanceAction(id: number, _prev: ActionState, fd: Fo
     const actual = parseBalance(formText(fd, "actual"));
     if (actual == null) throw new DomainError("Saldo tidak valid");
     adjustBalance(getDb(), id, actual);
-    revalidatePath("/akun");
+    revalidatePath("/", "layout");
   }, "Saldo disesuaikan");
 }
 
@@ -54,6 +54,6 @@ export async function archiveAccountAction(id: number, _prev: ActionState, _fd: 
   await requireSession();
   return guarded(() => {
     archiveAccount(getDb(), id);
-    revalidatePath("/akun");
+    revalidatePath("/", "layout");
   }, "Akun diarsip");
 }

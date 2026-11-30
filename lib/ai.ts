@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
+import { decryptSecret, encryptSecret } from "./auth/crypto";
 import { loadFinanceData } from "./data/load";
 import type { Db } from "./db";
 import { aiInsights, settings } from "./db/schema";
@@ -56,12 +57,18 @@ const aiSettingsSchema = z.object({
   baseUrl: z.string().trim().optional(),
 });
 
-const storedAi = (db: Db) =>
-  db.select({ key: settings.aiApiKey, model: settings.aiModel, baseUrl: settings.aiBaseUrl }).from(settings).where(eq(settings.id, 1)).get() ?? {
-    key: null,
-    model: null,
-    baseUrl: null,
+const storedAi = (db: Db) => {
+  const row = db
+    .select({ key: settings.aiApiKey, model: settings.aiModel, baseUrl: settings.aiBaseUrl })
+    .from(settings)
+    .where(eq(settings.id, 1))
+    .get();
+  return {
+    key: row?.key ? decryptSecret(row.key) : null,
+    model: row?.model ?? null,
+    baseUrl: row?.baseUrl ?? null,
   };
+};
 /** Empty = Anthropic itself; otherwise an Anthropic-compatible endpoint. */
 const resolveBaseUrl = (db: Db) => {
   const url = storedAi(db).baseUrl || process.env.ANTHROPIC_BASE_URL || null;
@@ -107,7 +114,7 @@ export function saveAiSettings(db: Db, input: { apiKey: string | null; model: st
   db.update(settings)
     .set({
       aiModel: model,
-      ...(apiKey === "" ? {} : { aiApiKey: apiKey }),
+      ...(apiKey === "" ? {} : { aiApiKey: apiKey ? encryptSecret(apiKey) : null }),
       ...(baseUrl === undefined ? {} : { aiBaseUrl: baseUrl.replace(/\/+$/, "") || null }),
     })
     .where(eq(settings.id, 1))
