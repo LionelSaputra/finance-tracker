@@ -9,7 +9,8 @@ const line = (p: Partial<CategoryLine>): CategoryLine => ({
 const snap = (p: Partial<FinanceSnapshot> = {}): FinanceSnapshot => ({
   month: "2026-11", income: 0, expense: 0, categories: [], split: null, avgMonthlyExpense: 4_000_000, emergency: null, goals: [],
   safeToTrade: { amount: 0, freeCash: 0, remainingBudget: 0, emergencyTarget: null, emergencyCurrent: 0, emergencyGap: null, reason: null },
-  tradingResult: 0, pace: { allowance: null, allowanceSource: null, spent: 0, remaining: null, daysLeft: 0, perDay: null, status: null, days: [] }, ...p,
+  tradingResult: 0, pace: { allowance: null, allowanceSource: null, spent: 0, remaining: null, daysLeft: 0, perDay: null, status: null, days: [] },
+  netWorth: { total: 0, byKind: { spending: 0, savings: 0, emergency: 0, trading: 0 } }, ...p,
 });
 
 describe("ruleSuggestions", () => {

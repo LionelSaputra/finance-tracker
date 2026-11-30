@@ -5,7 +5,7 @@ import { loadFinanceData } from "@/lib/data/load";
 import { todayJakarta } from "@/lib/dates";
 import { getDb } from "@/lib/db";
 import type { Account } from "@/lib/db/schema";
-import { accountBalances } from "@/lib/finance";
+import { accountBalances, computeNetWorth } from "@/lib/finance";
 import { ACCOUNT_KIND_LABEL, dateLabel } from "@/lib/labels";
 import { formatIDR } from "@/lib/money";
 import { adjustBalanceAction, archiveAccountAction, createAccountAction, updateAccountAction } from "./actions";
@@ -37,13 +37,38 @@ function TargetFields({ a }: { a?: Account }) {
 export default async function AkunPage() {
   await requireSession();
   const data = loadFinanceData(getDb());
-  const balances = accountBalances(data, todayJakarta());
+  const today = todayJakarta();
+  const balances = accountBalances(data, today);
+  const netWorth = computeNetWorth(data, today);
   const active = data.accounts.filter((a) => !a.archived);
 
   return (
     <div className="mx-auto max-w-2xl space-y-7 py-5">
       <h1 className="font-narrow text-3xl font-bold">Akun</h1>
       {active.length === 0 && <p className="text-ink-2">Belum ada akun. Tambahkan rekening, e-wallet, atau dompet tunai di bawah, beserta saldonya sekarang.</p>}
+
+      {active.length > 0 && (
+        <section aria-labelledby="kekayaan-h" className="border-y-2 border-ink py-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="kekayaan-h" className="text-sm font-semibold text-ink-2">
+              Kekayaan bersih
+            </h2>
+            <p className={`font-narrow text-3xl font-bold leading-none ${netWorth.total < 0 ? "text-merah" : ""}`}>
+              {formatIDR(netWorth.total)}
+            </p>
+          </div>
+          <dl className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 border-t border-rule pt-2 text-xs text-ink-2">
+            {KINDS.filter((k) => active.some((a) => a.kind === k)).map((kind) => (
+              <div key={kind} className="flex items-baseline gap-1.5">
+                <dt className="text-ink-3">{ACCOUNT_KIND_LABEL[kind]}</dt>
+                <dd className={`font-narrow text-sm font-bold ${netWorth.byKind[kind] < 0 ? "text-merah" : "text-ink"}`}>
+                  {formatIDR(netWorth.byKind[kind])}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
 
       {KINDS.map((kind) => {
         const list = active.filter((a) => a.kind === kind);
