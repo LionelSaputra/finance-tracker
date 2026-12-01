@@ -4,6 +4,10 @@ import type { NextConfig } from "next";
 // Nginx forwards the public Host (deploy/nginx-finance.conf), so no allowedOrigins entry is needed.
 const nextConfig: NextConfig = {
   output: "standalone",
+  experimental: {
+    // Headroom above MAX_CSV_BYTES (2 MB) for multipart/form-data overhead.
+    serverActions: { bodySizeLimit: "3mb" },
+  },
   turbopack: {
     rules: {
       "*.css": { loaders: ["@tailwindcss/turbopack"], as: "*.css" },

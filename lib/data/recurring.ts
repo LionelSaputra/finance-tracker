@@ -28,8 +28,6 @@ export type RecurringRow = Recurring & {
 
 export type DueRecurring = RecurringRow & {
   pendingPeriod: string;
-  /** Alias for pendingPeriod kept for compatibility. */
-  pendingMonth: string;
   dueOn: string;
 };
 
@@ -237,9 +235,6 @@ export function pendingPeriod(r: Pick<Recurring, "handledMonth"> & Partial<Pick<
   return next < earliest ? earliest : next;
 }
 
-/** Backwards-compatible alias for pendingPeriod. */
-export const pendingMonth = pendingPeriod;
-
 /** Entries whose pending period's due date has come and that were neither posted nor skipped, excluding archived accounts. */
 export function dueRecurring(db: Db, today: string): DueRecurring[] {
   const archivedIds = new Set(
@@ -249,7 +244,7 @@ export function dueRecurring(db: Db, today: string): DueRecurring[] {
     .filter((r) => !archivedIds.has(r.accountId) && (r.toAccountId == null || !archivedIds.has(r.toAccountId)))
     .map((r) => {
       const period = pendingPeriod(r, today);
-      return { ...r, pendingPeriod: period, pendingMonth: period, dueOn: dueDate(r, period) };
+      return { ...r, pendingPeriod: period, dueOn: dueDate(r, period) };
     })
     .filter((r) => r.dueOn <= today);
 }

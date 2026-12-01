@@ -219,6 +219,19 @@ describe("previewCsvImport", () => {
     });
   });
 
+  it("flags repeated identical rows inside the same CSV file as duplicates", () => {
+    const csv = [
+      "Tanggal,Keterangan,Debit,Kredit",
+      "20/11/2026,KOPI KENANGAN,25.000,",
+      "20/11/2026,KOPI KENANGAN,25.000,",
+    ].join("\n");
+    const res = previewCsvImport(db, csv, bca);
+    expect(res.rows).toHaveLength(2);
+    expect(res.rows[0].isDuplicate).toBe(false);
+    expect(res.rows[1].isDuplicate).toBe(true);
+    expect(res.rows[1].duplicateOfId).toBeNull();
+  });
+
   it("matches similar normalized notes and ignores unrelated notes", () => {
     expect(notesMatch("QRIS Indomaret", "qris indomaret sudirman")).toBe(true);
     expect(notesMatch("  Nasi-Goreng! ", "nasi goreng")).toBe(true);
@@ -250,6 +263,14 @@ describe("importTransactions", () => {
 
     // Atomic rollback: 0 rows inserted
     expect(loadFinanceData(db).txns).toHaveLength(0);
+  });
+
+  it("strips any client-supplied externalId during bulk import", () => {
+    const res = importTransactions(db, [
+      { occurredOn: "2026-11-20", type: "expense", amount: 15_000, accountId: bca, categoryId: catId("Makan"), externalId: "spoofed-id" },
+    ]);
+    expect(res.imported).toBe(1);
+    expect(loadFinanceData(db).txns[0].externalId).toBeNull();
   });
 
   it("rejects archived accounts in bulk import", () => {

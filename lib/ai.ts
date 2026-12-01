@@ -64,37 +64,46 @@ const storedAi = (db: Db) => {
     .where(eq(settings.id, 1))
     .get();
   return {
+    hasRawKey: Boolean(row?.key),
     key: row?.key ? decryptSecret(row.key) : null,
     model: row?.model ?? null,
     baseUrl: row?.baseUrl ?? null,
   };
 };
+type StoredAi = ReturnType<typeof storedAi>;
 /** Empty = Anthropic itself; otherwise an Anthropic-compatible endpoint. */
-const resolveBaseUrl = (db: Db) => {
-  const url = storedAi(db).baseUrl || process.env.ANTHROPIC_BASE_URL || null;
+const resolveBaseUrl = (s: StoredAi) => {
+  const url = s.baseUrl || process.env.ANTHROPIC_BASE_URL || null;
   // Anthropic's own address is not a "compatible provider": keep its full feature set.
   return url && !/^https:\/\/api\.anthropic\.com\/?$/.test(url) ? url : null;
 };
 // Settings saved in the app win over .env.
-const resolveModel = (db: Db) => storedAi(db).model || process.env.AI_MODEL || "claude-opus-5-5";
-const resolveKey = (db: Db) => {
-  const app = storedAi(db).key;
-  if (app) return { key: app, source: "app" as const };
+const resolveModel = (s: StoredAi) => s.model || process.env.AI_MODEL || "claude-opus-5-5";
+const resolveKey = (s: StoredAi) => {
+  if (s.key) return { key: s.key, source: "app" as const };
   const env = process.env.ANTHROPIC_API_KEY;
   return env ? { key: env, source: "env" as const } : null;
 };
 
 export function getAiConfig(db: Db): { apiKey: string; model: string; baseUrl: string | null } | null {
-  const k = resolveKey(db);
-  return k ? { apiKey: k.key, model: resolveModel(db), baseUrl: resolveBaseUrl(db) } : null;
+  const s = storedAi(db);
+  const k = resolveKey(s);
+  return k ? { apiKey: k.key, model: resolveModel(s), baseUrl: resolveBaseUrl(s) } : null;
 }
 
 export const aiEnabled = (db: Db) => getAiConfig(db) != null;
 
 /** What the settings page may show: never the key itself, only its last 4 characters. */
 export function aiSettingsView(db: Db) {
-  const k = resolveKey(db);
-  return { keySource: k?.source ?? null, keyHint: k ? k.key.slice(-4) : null, model: resolveModel(db), baseUrl: resolveBaseUrl(db) };
+  const s = storedAi(db);
+  const k = resolveKey(s);
+  return {
+    keySource: k?.source ?? null,
+    keyHint: k ? k.key.slice(-4) : null,
+    keyUnreadable: s.hasRawKey && !s.key,
+    model: resolveModel(s),
+    baseUrl: resolveBaseUrl(s),
+  };
 }
 
 /** apiKey: "" keeps the saved key, null removes it, otherwise replaces it. baseUrl: "" = Anthropic itself, undefined keeps it. */
@@ -154,17 +163,18 @@ export async function requestAiInsight(
   today: string,
   client?: AiClient,
 ): Promise<{ ok: true; insight: AiInsight } | { ok: false; error: string }> {
+  const stored = storedAi(db);
   if (!client) {
-    const cfg = getAiConfig(db);
-    if (!cfg) return { ok: false, error: "Saran AI belum diaktifkan. Isi API key di Pengaturan." };
+    const k = resolveKey(stored);
+    if (!k) return { ok: false, error: "Saran AI belum diaktifkan. Isi API key di Pengaturan." };
     // Below Nginx's proxy_read_timeout (180s), so a slow answer fails here instead of a 504 after we already paid for it.
-    client = new Anthropic({ apiKey: cfg.apiKey, baseURL: cfg.baseUrl ?? undefined, timeout: 150_000, maxRetries: 1 });
+    client = new Anthropic({ apiKey: k.key, baseURL: resolveBaseUrl(stored) ?? undefined, timeout: 150_000, maxRetries: 1 });
   }
   // Compatible providers often lack Anthropic's beta features, so they get a plain request and are asked for JSON in words.
-  const compatible = resolveBaseUrl(db) != null;
+  const compatible = resolveBaseUrl(stored) != null;
   const snap = computeSnapshot(loadFinanceData(db), month, today);
+  const model = resolveModel(stored);
   const summary = buildAiSummary(snap, ruleSuggestions(snap));
-  const model = resolveModel(db);
 
   let res: Anthropic.Beta.Messages.BetaMessage;
   try {

@@ -64,11 +64,11 @@ describe("recurring entries", () => {
     const id = createRecurring(db, { type: "income", amount: 8_000_000, accountId: bank, categoryId: catId("Gaji"), note: "Gaji", dayOfMonth: 25 });
     handleRecurring(db, id, "2026-09", "2026-09-26", "post");
     // October was never opened; on 2 November October's salary is still waiting.
-    expect(dueRecurring(db, "2026-11-02").map((r) => r.pendingMonth)).toEqual(["2026-10"]);
+    expect(dueRecurring(db, "2026-11-02").map((r) => r.pendingPeriod)).toEqual(["2026-10"]);
     handleRecurring(db, id, "2026-10", "2026-11-02", "post");
     expect(loadFinanceData(db).txns.map((t) => t.occurredOn)).toEqual(["2026-09-25", "2026-10-25"]);
     expect(dueRecurring(db, "2026-11-02")).toHaveLength(0);
-    expect(dueRecurring(db, "2026-11-25").map((r) => r.pendingMonth)).toEqual(["2026-11"]);
+    expect(dueRecurring(db, "2026-11-25").map((r) => r.pendingPeriod)).toEqual(["2026-11"]);
     // A stale tap for a month already handled does nothing.
     handleRecurring(db, id, "2026-10", "2026-11-25", "post");
     expect(loadFinanceData(db).txns).toHaveLength(2);

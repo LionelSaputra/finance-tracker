@@ -40,14 +40,20 @@ export function adjustBalance(db: Db, id: number, actualBalance: number, note?: 
 }
 
 export function archiveAccount(db: Db, id: number): void {
-  // Zero today and zero after future-dated entries, so nothing appears in a hidden account later.
-  if (balanceOf(db, id, todayJakarta()) !== 0 || balanceOf(db, id) !== 0) throw new DomainError("Saldo harus 0 sebelum akun diarsip");
-  const usedByRecurring = db
-    .select({ id: recurring.id })
-    .from(recurring)
-    .where(or(eq(recurring.accountId, id), eq(recurring.toAccountId, id)))
-    .limit(1)
-    .get();
-  if (usedByRecurring) throw new DomainError("Akun masih dipakai di transaksi rutin");
-  db.update(accounts).set({ archived: true }).where(eq(accounts.id, id)).run();
+  db.transaction((tx) => {
+    const data = loadFinanceData(tx as unknown as Db);
+    if (!data.accounts.some((a) => a.id === id)) throw new DomainError("Akun tidak ditemukan");
+    // Zero today and zero after future-dated entries, so nothing appears in a hidden account later.
+    if ((accountBalances(data, todayJakarta()).get(id) ?? 0) !== 0 || (accountBalances(data).get(id) ?? 0) !== 0) {
+      throw new DomainError("Saldo harus 0 sebelum akun diarsip");
+    }
+    const usedByRecurring = tx
+      .select({ id: recurring.id })
+      .from(recurring)
+      .where(or(eq(recurring.accountId, id), eq(recurring.toAccountId, id)))
+      .limit(1)
+      .get();
+    if (usedByRecurring) throw new DomainError("Akun masih dipakai di transaksi rutin");
+    tx.update(accounts).set({ archived: true }).where(eq(accounts.id, id)).run();
+  });
 }

@@ -28,7 +28,7 @@ npm test                        # unit test
 | `ANTHROPIC_API_KEY` | opsional; lebih mudah diisi di menu ⚙ Pengaturan → Saran AI. Isian di aplikasi menang atas .env |
 | `AI_MODEL` | default `claude-opus-5-5`; `claude-haiku-5-5` jauh lebih murah |
 
-Password tidak pernah disimpan, hanya hash-nya. Ganti `SESSION_SECRET` = semua perangkat otomatis logout.
+Password tidak pernah disimpan, hanya hash-nya. Ganti `SESSION_SECRET` = semua perangkat otomatis logout (dan API key AI yang tersimpan di Pengaturan perlu diisi ulang karena dienkripsi dengan `SESSION_SECRET`).
 
 ## Deploy ke VPS (Docker + Nginx di host)
 
@@ -76,6 +76,10 @@ Migrasi database berjalan otomatis saat container start.
 - Backup itu masih di VPS yang sama. **Salin secara berkala ke tempat lain**, misalnya dari laptop:
   ```bash
   scp user@vps:finance-tracker/data/backups/*.db ./backup-finance/
+  ```
+  Atau jadwalkan sinkron otomatis harian di VPS lewat `cron` + `rclone` (mis. ke Cloudflare R2 / S3 / Google Drive):
+  ```cron
+  0 4 * * * rclone sync /path/to/finance-tracker/data/backups remote:finance-backups
   ```
 - Export CSV semua transaksi: menu ⚙ Pengaturan → "Export transaksi (CSV)". File memakai pemisah koma; Excel dengan pengaturan Indonesia memakai titik koma, jadi buka lewat **Data → From Text/CSV** dan pilih pemisah *Comma*.
 

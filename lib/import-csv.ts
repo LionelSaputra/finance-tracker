@@ -1,11 +1,12 @@
 import { eq } from "drizzle-orm";
 import { ZodError } from "zod";
 import { listCategoryRules, matchCategoryRule } from "./data/rules";
+import { validatedTransaction } from "./data/transactions";
 import { isValidDate } from "./dates";
 import type { Db } from "./db";
 import { accounts, categories, transactions, type Transaction } from "./db/schema";
 import { MAX_AMOUNT } from "./money";
-import { DomainError, txnInputSchema, type TxnInput } from "./validation";
+import { DomainError, type TxnInput } from "./validation";
 
 export const MAX_CSV_BYTES = 2 * 1024 * 1024; // 2 MB
 
@@ -417,6 +418,9 @@ export function previewCsvImport(db: Db, csvText: string, defaultAccountId: numb
     const dupKey = `${accountId}|${occurredOn}|${type}|${amount}`;
     const candidates = existingByKey.get(dupKey) ?? [];
     const dupMatch = candidates.find((c) => notesMatch(c.note, note));
+    // Track seen rows within the same CSV so repeated lines inside one upload are also flagged.
+    if (candidates.length > 0) candidates.push({ id: 0, note });
+    else existingByKey.set(dupKey, [{ id: 0, note }]);
 
     parsedRows.push({
       line,
@@ -428,7 +432,7 @@ export function previewCsvImport(db: Db, csvText: string, defaultAccountId: numb
       categoryId,
       note,
       isDuplicate: Boolean(dupMatch),
-      duplicateOfId: dupMatch?.id ?? null,
+      duplicateOfId: dupMatch && dupMatch.id > 0 ? dupMatch.id : null,
       autoCategorized,
       matchedRuleKeyword,
     });
@@ -438,64 +442,31 @@ export function previewCsvImport(db: Db, csvText: string, defaultAccountId: numb
 }
 
 /**
- * Inserts multiple transactions atomically in a single SQLite transaction,
- * validating every row with txnInputSchema and domain rules.
+ * Strips client-supplied externalId and inserts multiple transactions atomically
+ * in a single SQLite transaction using the shared transaction validation rules.
  */
 export function importTransactions(db: Db, rows: TxnInput[]): { imported: number; ids: number[] } {
   if (rows.length === 0) return { imported: 0, ids: [] };
 
   return db.transaction((tx) => {
-    const accountCache = new Map(tx.select().from(accounts).all().map((a) => [a.id, a]));
-    const categoryCache = new Map(tx.select().from(categories).all().map((c) => [c.id, c]));
     const ids: number[] = [];
 
     for (let i = 0; i < rows.length; i++) {
       const rowNum = i + 1;
-      let parsed: ReturnType<typeof txnInputSchema.parse>;
+      const raw = rows[i];
+      const cleaned = raw && typeof raw === "object" ? { ...raw, externalId: null } : raw;
+      let values: ReturnType<typeof validatedTransaction>;
       try {
-        parsed = txnInputSchema.parse(rows[i]);
+        values = validatedTransaction(tx as unknown as Db, cleaned);
       } catch (err) {
-        if (err instanceof ZodError) {
-          const msg = err.issues[0]?.message ?? "Data tidak valid";
-          throw new DomainError(`Baris ${rowNum}: ${msg}`);
-        }
+        if (err instanceof DomainError) throw new DomainError(`Baris ${rowNum}: ${err.message}`);
+        if (err instanceof ZodError) throw new DomainError(`Baris ${rowNum}: ${err.issues[0]?.message ?? "Data tidak valid"}`);
         throw err;
-      }
-
-      const acc = accountCache.get(parsed.accountId);
-      if (!acc) throw new DomainError(`Baris ${rowNum}: Akun tidak ditemukan`);
-      if (acc.archived) throw new DomainError(`Baris ${rowNum}: Akun sudah diarsip`);
-
-      if (parsed.type === "transfer") {
-        if (parsed.toAccountId == null || parsed.toAccountId === parsed.accountId) {
-          throw new DomainError(`Baris ${rowNum}: Transfer butuh akun tujuan yang berbeda`);
-        }
-        if (parsed.categoryId != null) {
-          throw new DomainError(`Baris ${rowNum}: Transfer tidak memakai kategori`);
-        }
-        const toAcc = accountCache.get(parsed.toAccountId);
-        if (!toAcc) throw new DomainError(`Baris ${rowNum}: Akun tujuan tidak ditemukan`);
-        if (toAcc.archived) throw new DomainError(`Baris ${rowNum}: Akun tujuan sudah diarsip`);
-      } else {
-        const cat = parsed.categoryId == null ? undefined : categoryCache.get(parsed.categoryId);
-        if (!cat || cat.kind !== parsed.type) {
-          throw new DomainError(`Baris ${rowNum}: Kategori tidak cocok dengan tipe transaksi`);
-        }
       }
 
       const { id } = tx
         .insert(transactions)
-        .values({
-          occurredOn: parsed.occurredOn,
-          type: parsed.type,
-          amount: parsed.amount,
-          accountId: parsed.accountId,
-          toAccountId: parsed.type === "transfer" ? parsed.toAccountId! : null,
-          categoryId: parsed.type === "transfer" ? null : parsed.categoryId!,
-          note: parsed.note?.trim() || null,
-          source: "manual",
-          externalId: parsed.externalId ?? null,
-        })
+        .values({ ...values, source: "manual" })
         .returning({ id: transactions.id })
         .get();
       ids.push(id);

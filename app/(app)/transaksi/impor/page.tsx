@@ -4,7 +4,7 @@ import { CsvImportForm } from "@/components/CsvImportForm";
 import { inputClass } from "@/components/styles";
 import { requireSession } from "@/lib/auth/session";
 import { listCategoriesByUsage } from "@/lib/data/categories";
-import { loadFinanceData } from "@/lib/data/load";
+import { loadAccounts } from "@/lib/data/load";
 import { listCategoryRules } from "@/lib/data/rules";
 import { lastUsedAccountId } from "@/lib/data/transactions";
 import { getDb } from "@/lib/db";
@@ -13,7 +13,7 @@ import { addRuleAction, removeRuleAction } from "./actions";
 export default async function ImporCsvPage() {
   await requireSession();
   const db = getDb();
-  const accounts = loadFinanceData(db).accounts.filter((a) => !a.archived);
+  const accounts = loadAccounts(db).filter((a) => !a.archived);
   const expenseCategories = listCategoriesByUsage(db, "expense");
   const incomeCategories = listCategoriesByUsage(db, "income");
   const rules = listCategoryRules(db);

@@ -69,6 +69,11 @@ export default async function PengaturanPage() {
             {ai.keySource ? `terpasang (…${ai.keyHint})${ai.keySource === "env" ? " dari file .env" : ""}` : "belum"}
           </strong>
         </p>
+        {ai.keyUnreadable && (
+          <p role="alert" className="text-sm text-merah">
+            API key tersimpan tidak bisa dibaca (kemungkinan SESSION_SECRET berubah). Tempel ulang API key atau hapus.
+          </p>
+        )}
         <ActionForm action={aiSettingsAction} submitLabel="Simpan">
           <input
             name="apiKey"
@@ -104,7 +109,7 @@ export default async function PengaturanPage() {
             Pakai key dari console.anthropic.com, atau dari provider yang kompatibel dengan Anthropic (isi juga endpoint dan nama modelnya). Key disimpan di database aplikasi ini dan tidak pernah ditampilkan lagi.
           </p>
         </ActionForm>
-        {ai.keySource === "app" && (
+        {(ai.keySource === "app" || ai.keyUnreadable) && (
           <ActionForm action={clearAiKeyAction} submitLabel="Hapus API key" danger confirm="Hapus API key? Tombol saran AI akan hilang.">
             <input type="hidden" name="model" value={ai.model} />
           </ActionForm>

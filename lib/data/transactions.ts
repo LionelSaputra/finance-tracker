@@ -8,7 +8,7 @@ import { DomainError, txnInputSchema, type TxnInput } from "../validation";
 export type TransactionListRow = Transaction & { accountName: string; toAccountName: string | null; categoryName: string | null };
 
 /** Parses input and enforces the cross-row rules; returns the values to store. */
-function validated(db: Db, input: TxnInput) {
+export function validatedTransaction(db: Db, input: TxnInput) {
   const t = txnInputSchema.parse(input);
   const account = (id: number) => {
     const a = db.select().from(accounts).where(eq(accounts.id, id)).get();
@@ -43,7 +43,7 @@ export function createTransaction(db: Db, input: TxnInput, source: "manual" | "t
       const existing = tx.select({ id: transactions.id }).from(transactions).where(eq(transactions.externalId, input.externalId)).get();
       if (existing) return { id: existing.id, duplicate: true };
     }
-    const values = validated(tx as unknown as Db, input);
+    const values = validatedTransaction(tx as unknown as Db, input);
     const { id } = tx.insert(transactions).values({ ...values, source }).returning({ id: transactions.id }).get();
     return { id, duplicate: false };
   });
@@ -60,7 +60,7 @@ function assertEditable(db: Db, id: number) {
 export function updateTransaction(db: Db, id: number, input: TxnInput): void {
   db.transaction((tx) => {
     assertEditable(tx as unknown as Db, id);
-    const { externalId: _keep, ...values } = validated(tx as unknown as Db, input);
+    const { externalId: _keep, ...values } = validatedTransaction(tx as unknown as Db, input);
     tx.update(transactions).set({ ...values, updatedAt: sql`CURRENT_TIMESTAMP` }).where(eq(transactions.id, id)).run();
   });
 }

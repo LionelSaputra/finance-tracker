@@ -48,7 +48,7 @@ describe("AI settings", () => {
     expect(getAiConfig(db)).toBeNull();
     saveAiSettings(db, { apiKey: "sk-ant-api03-abcdefghijklmnop1234", model: "claude-haiku-5-5" });
     expect(getAiConfig(db)).toEqual({ apiKey: "sk-ant-api03-abcdefghijklmnop1234", model: "claude-haiku-5-5", baseUrl: null });
-    expect(aiSettingsView(db)).toEqual({ keySource: "app", keyHint: "1234", model: "claude-haiku-5-5", baseUrl: null });
+    expect(aiSettingsView(db)).toEqual({ keySource: "app", keyHint: "1234", keyUnreadable: false, model: "claude-haiku-5-5", baseUrl: null });
     // Empty key field = keep the saved key; model still changes.
     saveAiSettings(db, { apiKey: "", model: "claude-opus-5-5" });
     expect(getAiConfig(db)?.apiKey).toBe("sk-ant-api03-abcdefghijklmnop1234");
@@ -89,10 +89,14 @@ describe("AI settings", () => {
     expect(getAiConfig(db)?.apiKey).toBe("sk-ant-api03-encrypted-key-9876");
     expect(aiSettingsView(db).keyHint).toBe("9876");
 
+    // Rotating SESSION_SECRET flags the stored key as unreadable instead of hiding the issue.
+    vi.stubEnv("SESSION_SECRET", "fedcba9876543210fedcba9876543210");
+    expect(aiSettingsView(db)).toMatchObject({ keySource: null, keyUnreadable: true });
+
     // Legacy plaintext row stored before encryption was introduced still works.
     db.update(settings).set({ aiApiKey: "sk-ant-legacy-plaintext-4321" }).where(eq(settings.id, 1)).run();
     expect(getAiConfig(db)?.apiKey).toBe("sk-ant-legacy-plaintext-4321");
-    expect(aiSettingsView(db).keyHint).toBe("4321");
+    expect(aiSettingsView(db)).toMatchObject({ keyHint: "4321", keyUnreadable: false });
   });
 
   it("derives approximate cost labels from the active model and endpoint", () => {
